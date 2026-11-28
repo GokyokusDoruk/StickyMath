@@ -39,21 +39,29 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 - **Pergel** (2. bölümden itibaren): halkasında 10 saniye durursan (çıkınca dolum geri akar) pergel dönerek bir çember çizer. 8 saniye boyunca çemberdeki sayılar her saniye 5 sıfıra yaklaşır. Sonra 15 saniye dinlenir.
 - **Zımba**: yanından geçince 4'ten geri sayar, sonra çat diye iner ve geniş bir alandaki sayıları birbirine zımbalar. Zımbalı sayılar tek sıra hâlinde, %50 yavaş birlikte yürür. 20 saniye sonra yeniden kullanılır.
 
-## Kalıcı eşyalar
+## Eşyalar ve kuşanma
 
-Yalnızca kombolardan düşer (altın yıldızlı kart). Alınca kayda yazılır ve bütün bölümlerde geçerli olur; bölüm seçme ekranında listelenir.
+- Yerden aldığın her eşya **kalıcı olarak envantere** gider (bu bölümde etkisi yok). Aynı eşyayı tekrar bulursan seviyesi artar (en fazla ★5; daha sonrası para olur).
+- Bölüm seçince **kuşanma ekranı** açılır: 1 kalem + 3 eşya yuvası. Ana menüden ve bölüm ekranından da "Eşyalar" ile açılır.
+- Kalemler silahları güçlendirir (− ve + vuruşu, ÷ böleni artar); eşyalar can, hasar azaltma, atış/yürüme hızı, XP, ÷ mermisi ve başlangıç silah seviyesi verir. Nadirlik ve seviye arttıkça etki büyür (seviye çarpanı ×1, ×1,5, ×2, ×2,5, ×3).
 
-| Eşya | Nadirlik | Etki | En fazla |
-|---|---|---|---|
-| Kalın defter kapağı | Sıradan | +5 en fazla can | 10 |
-| Mürekkep hazinesi | Sıradan | +%5 XP | 10 |
-| Yedek kartuş | Nadir | +1 ÷ mermi kapasitesi | 5 |
-| Hafif ayakkabı | Nadir | +%4 yürüme hızı | 5 |
-| Keskin uç | Epik | − ve + 1 seviye yukarıdan başlar | 5 |
-| Hızlı kalem | Epik | +%5 atış hızı | 5 |
-| Altın kalemlik | Efsanevi | Tüm silahlar +1 seviyeden başlar, +10 can | 3 |
+| | Nadirlik | Etki (★1) |
+|---|---|---|
+| Kurşun kalem | Sıradan | − + güç +1 |
+| Tükenmez kalem | Nadir | − + güç +1, %10 hızlı atış |
+| Fosforlu kalem | Nadir | ÷ güç +1, ÷ +2 mermi |
+| Dolma kalem | Epik | − + güç +2, ÷ güç +1 |
+| Altın dolma kalem | Efsanevi | − + güç +3, ÷ güç +1, %15 hızlı atış |
+| Yara bandı | Sıradan | +15 can |
+| Mürekkep şişesi | Sıradan | %10 XP |
+| Hafif ayakkabı | Nadir | %10 hızlı yürüme |
+| Silgi kalkanı | Nadir | %10 az hasar |
+| Kalemtıraş | Epik | %15 hızlı atış |
+| Yedek kartuş | Epik | ÷ +3 mermi, %30 hızlı dolum |
+| Altın kalemlik | Efsanevi | silahlar +2 seviyeden başlar |
+| Pusula | Efsanevi | +30 can, %15 az hasar |
 
-Hepsi dolunca kombolar normal eşya düşürür.
+- Eski kayıttaki kalıcı eşyalar otomatik olarak envantere taşınır ve kuşanılır.
 
 ## Dalga süresi
 
@@ -63,11 +71,10 @@ Hepsi dolunca kombolar normal eşya düşürür.
 
 ## Eşyalar ve tek/çift kombosu
 
-- Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir.
+- Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir. Alınan eşya envantere gider.
 - Her öldürmede %3 eşya düşme şansı. Nadirlik: Sıradan %60, Nadir %27, Epik %10, Efsanevi %3.
-- Eşyalar: Yara bandı, Mürekkep şişesi, Yedek uçlar, Kalemtıraş, Silgi kalkanı; kalemler: Renkli kalem (bir silah +1), Altın dolma kalem (tüm silahlar +1).
-- Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir **kalıcı eşya** düşer (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
-- **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 **kalıcı eşya** düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
+- Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir eşya düşer (altın halkalı) (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
+- **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 eşya düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
 
 ## XP ve seviye
 
