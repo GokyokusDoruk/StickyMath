@@ -76,7 +76,8 @@ Hepsi dolunca kombolar normal eşya düşürür.
 ## Bölümler ve bosslar
 
 - 20 bölüm, her biri 10 dalga. 5. ve 10. dalgalar silgi bossu.
-- Zorluk 1–16 arası yumuşak artar, 17–20 sert sıçrar. Bütün bölümler ayrıca %20 zorlaştırıldı (`DIFF = 1.2`): sayı büyüklüğü, düşman sayısı, hız, temas hasarı, doğma sıklığı ve boss canı ×1,2; dalga süresi ÷1,2.
+- Zorluk 1–16 arası yumuşak artar, 17–20 sert sıçrar. Bütün bölümler ayrıca %20 zorlaştırıldı (`DIFF = 1.2`): sayı büyüklüğü, hız, temas hasarı, doğma sıklığı ve boss canı ×1,2; dalga süresi ÷1,2. Dalgadaki düşman sayısı ×1,5 (en fazla 39).
+- Vurulan sayının geri itilmesi %35 azaltıldı.
 - Bosslar: Şişko, Şapkalı (küçük sayı çağırır), Koşucu (atılır), Öğretmen (hesap makinesi sorusu sorar), Zombi (kendini onarır), Ninja (ışınlanır, kırıntı fırlatır), Hayalet (görünmez olur), İkiz, Kral; 20. bölümün sonunda Dev Silgi.
 - Bosslarda ÷ zırhı: tek ÷ vuruşu başlangıç değerinin en fazla %12'sini götürür.
 - Bölümü ilk kez geçmek +1 yetenek puanı verir; para her seferinde verilir, ölünce geçilen dalga oranında. İlerleme `localStorage`'da (`sm_save_v1`).

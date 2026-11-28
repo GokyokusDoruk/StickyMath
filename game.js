@@ -67,6 +67,8 @@
   // Bütün bölümler %20 daha zor: sayı büyüklüğü, düşman sayısı, hız, hasar, doğma sıklığı,
   // boss canı ve dalga süresi bu çarpanla ölçeklenir.
   const DIFF = 1.2;
+  const ENEMY_COUNT_MUL = 1.5;          // dalgadaki düşman sayısı 1,5 katı
+  const KNOCKBACK = 90 * 0.65;          // vurulan sayının geri itilmesi (%35 azaltıldı)
   function stageCfg(s) {
     const hard = Math.max(0, s - 16);                     // 0..4
     const hardMul = 1 + hard * 0.45;
@@ -284,7 +286,7 @@
   // pow üslü sayı, heal +1 auralı şifacı, zero sıfır tuzağı (dalga sayısına girmez).
   function genWave(w) {
     const c = S.cfg, s = S.stage;
-    const n = Math.min(Math.round((4 + w + c.extra) * DIFF), 31);
+    const n = Math.min(Math.round((4 + w + c.extra) * ENEMY_COUNT_MUL), 39);
     const maxV = Math.max(4, Math.round((4 + w * 2.5) * c.mult));
     const out = [];
     const special = Math.min(0.45, 0.1 + s * 0.02 + w * 0.012);
@@ -605,7 +607,7 @@
   function hitEnemy(e, s) {
     const i = s.op, p = s.pow;
     const dir = Math.atan2(s.vy, s.vx);
-    e.vx += Math.cos(dir) * 90; e.vy += Math.sin(dir) * 90;
+    e.vx += Math.cos(dir) * KNOCKBACK; e.vy += Math.sin(dir) * KNOCKBACK;
     splat(s.x, s.y, dir, 7);
     // sıfır tuzağı: + ya da − değerse uyanır ve düşmana dönüşür
     if (e.trap) {
