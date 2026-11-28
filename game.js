@@ -42,7 +42,7 @@
     { sym: '+', name: 'Toplama', limited: false },
     { sym: '÷', name: 'Bölme', limited: true },
   ];
-  const wPow = (i, lv) => (i < 2 ? lv : lv + 1);
+  const wPow = (i, lv) => (i < 2 ? lv : lv + 1) + (S && S.gm ? S.gm.pow[i] : 0);   // kalem bonusu dahil
   const wLabel = (i, lv) => WEAPONS[i].sym + wPow(i, lv);
   const WEAPON_DESC = [
     'Pozitif sayıyı sıfıra yaklaştırır',
@@ -106,7 +106,7 @@
 
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, perma: {} });
+  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, inv: {}, equip: { pen: null, items: [null, null, null] } });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -667,6 +667,7 @@
     if (S.iframes > 0 || S.mode !== 'play') return;
     const cx = S.px, cy = S.py - 20;
     if (S.buffs.shield > 0) { S.iframes = 0.5; addLabel(cx, cy - 60, 'kalkan!', '#2f6fd1', 22); Snd.mark(); return; }
+    if (S.gm && S.gm.armor) dmg = Math.max(1, Math.round(dmg * (1 - S.gm.armor / 100)));
     S.hp = Math.max(0, S.hp - dmg);
     S.iframes = HIT_IFRAMES;
     S.hurt = 1; S.shake = 14;
@@ -1119,73 +1120,107 @@
     { name: 'Efsanevi', color: '#d69a00', w: 3 },
   ];
   function upgradeWeapon(i) { if (S.wlv[i] < MAX_WLV) { S.wlv[i]++; return true; } return false; }
-  const ITEMS = [
-    { r: 0, name: 'Yara bandı', icon: '+', desc: '+20 can', use() { S.hp = Math.min(S.maxHp, S.hp + 20); } },
-    { r: 0, name: 'Mürekkep şişesi', icon: 'xp', desc: 'XP kazanırsın', use() { gainXP(Math.ceil(xpNeed(S.level) * 0.4)); } },
-    { r: 1, name: 'Yedek uçlar', icon: '÷', desc: '÷ mermisi doldu', use() { S.ammo[2] = S.ammoCap; S.ammoT[2] = 0; } },
-    { r: 1, name: 'Kalemtıraş', icon: '»', desc: '15 sn hızlı atış', use() { S.buffs.rapid = 15; } },
-    { r: 2, name: 'Renkli kalem', icon: '✎', desc: 'Bir silah +1 seviye', pen: true, use() {
-      const open = [0, 1, 2].filter(i => S.wlv[i] < MAX_WLV);
-      if (!open.length) { S.hp = S.maxHp; return 'Can doldu'; }
-      const i = open[randi(0, open.length - 1)]; upgradeWeapon(i); return `${wLabel(i, S.wlv[i])} oldu`;
-    } },
-    { r: 2, name: 'Silgi kalkanı', icon: '▢', desc: '8 sn hasar yok', use() { S.buffs.shield = 8; } },
-    { r: 3, name: 'Altın dolma kalem', icon: '✒', desc: 'Tüm silahlar +1, can dolar', pen: true, use() { [0, 1, 2].forEach(upgradeWeapon); S.hp = S.maxHp; } },
+
+  // ---------- envanter: düşen eşyalar kalıcı olarak buraya gelir, bölümden önce kuşanılır ----------
+  // 1 kalem yuvası + 3 eşya yuvası. Aynı eşyayı tekrar bulmak seviyesini artırır (en fazla 5).
+  const GEAR_MAX_LV = 5, ITEM_SLOTS = 3;
+  const lvK = lv => 1 + 0.5 * (lv - 1);                        // seviye çarpanı: 1, 1.5, 2, 2.5, 3
+  const lvI = (base, lv) => Math.round(base * lvK(lv));
+  const GEAR = [
+    // kalemler: silahları güçlendirir
+    { id: 'kursun', pen: true, r: 0, name: 'Kurşun kalem', icon: '✎', mods: lv => ({ pow: [lvI(1, lv), lvI(1, lv), 0] }) },
+    { id: 'tukenmez', pen: true, r: 1, name: 'Tükenmez kalem', icon: '✎', mods: lv => ({ pow: [lvI(1, lv), lvI(1, lv), 0], fire: 10 * lvK(lv) }) },
+    { id: 'fosforlu', pen: true, r: 1, name: 'Fosforlu kalem', icon: '÷', mods: lv => ({ pow: [0, 0, lvI(1, lv)], ammo: lvI(2, lv) }) },
+    { id: 'dolma', pen: true, r: 2, name: 'Dolma kalem', icon: '✒', mods: lv => ({ pow: [lvI(2, lv), lvI(2, lv), lvI(1, lv)] }) },
+    { id: 'altindolma', pen: true, r: 3, name: 'Altın dolma kalem', icon: '✒', mods: lv => ({ pow: [lvI(3, lv), lvI(3, lv), lvI(1, lv)], fire: 15 * lvK(lv) }) },
+    // eşyalar
+    { id: 'bant', r: 0, name: 'Yara bandı', icon: '+', mods: lv => ({ hp: lvI(15, lv) }) },
+    { id: 'murekkep', r: 0, name: 'Mürekkep şişesi', icon: 'xp', mods: lv => ({ xp: 10 * lvK(lv) }) },
+    { id: 'ayakkabi', r: 1, name: 'Hafif ayakkabı', icon: '»', mods: lv => ({ spd: 10 * lvK(lv) }) },
+    { id: 'kalkan', r: 1, name: 'Silgi kalkanı', icon: '▢', mods: lv => ({ armor: Math.min(40, 10 * lvK(lv)) }) },
+    { id: 'tiras', r: 2, name: 'Kalemtıraş', icon: '⟳', mods: lv => ({ fire: 15 * lvK(lv) }) },
+    { id: 'kartus', r: 2, name: 'Yedek kartuş', icon: '÷', mods: lv => ({ ammo: lvI(3, lv), regen: 30 * lvK(lv) }) },
+    { id: 'kalemlik', r: 3, name: 'Altın kalemlik', icon: '★', mods: lv => ({ startLv: lvI(2, lv) }) },
+    { id: 'pusula', r: 3, name: 'Pusula', icon: '◎', mods: lv => ({ hp: lvI(30, lv), armor: Math.min(40, 15 * lvK(lv)) }) },
   ];
-  // Kalıcı eşyalar: yalnızca tek/çift ve asal kombolarından düşer, kayda yazılır, her bölümde geçerlidir.
-  const PERMA = [
-    { id: 'kapak', r: 0, name: 'Kalın defter kapağı', icon: '♥', desc: '+5 en fazla can', max: 10 },
-    { id: 'murekkep', r: 0, name: 'Mürekkep hazinesi', icon: 'xp', desc: '+%5 XP', max: 10 },
-    { id: 'kartus', r: 1, name: 'Yedek kartuş', icon: '÷', desc: '+1 ÷ mermi kapasitesi', max: 5 },
-    { id: 'ayakkabi', r: 1, name: 'Hafif ayakkabı', icon: '»', desc: '+%4 yürüme hızı', max: 5 },
-    { id: 'uc', r: 2, name: 'Keskin uç', icon: '✎', desc: '− ve + 1 seviye yukarıdan başlar', max: 5 },
-    { id: 'hizli', r: 2, name: 'Hızlı kalem', icon: '✎', desc: '+%5 atış hızı', max: 5 },
-    { id: 'kalemlik', r: 3, name: 'Altın kalemlik', icon: '✒', desc: 'Tüm silahlar +1 seviyeden başlar, +10 can', max: 3 },
-  ];
-  const permaN = id => (save.perma && save.perma[id]) || 0;
-  const xpMul = () => 1 + permaN('murekkep') * 0.05;
-  const moveMul = () => 1 + permaN('ayakkabi') * 0.04;
-  const fireMul = () => 1 / (1 + permaN('hizli') * 0.05);
-  // Bölüm başında kalıcı eşyaların etkisi
-  function applyPerma() {
-    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + permaN('kapak') * 5 + permaN('kalemlik') * 10;
-    S.ammoCap = AMMO_CAP + permaN('kartus'); S.ammo[2] = S.ammoCap;
-    const up = permaN('kalemlik');
-    S.wlv = [1 + permaN('uc') + up, 1 + permaN('uc') + up, 1 + up].map(v => Math.min(MAX_WLV, v));
+  const GEAR_BY = Object.fromEntries(GEAR.map(g => [g.id, g]));
+  const pct = v => `%${Math.round(v)}`;
+  function modsText(m) {
+    const t = [];
+    if (m.pow && (m.pow[0] || m.pow[1])) t.push(`− + güç +${m.pow[0]}`);
+    if (m.pow && m.pow[2]) t.push(`÷ güç +${m.pow[2]}`);
+    if (m.hp) t.push(`+${m.hp} can`);
+    if (m.armor) t.push(`${pct(m.armor)} az hasar`);
+    if (m.fire) t.push(`${pct(m.fire)} hızlı atış`);
+    if (m.spd) t.push(`${pct(m.spd)} hızlı yürüme`);
+    if (m.xp) t.push(`${pct(m.xp)} XP`);
+    if (m.ammo) t.push(`÷ +${m.ammo} mermi`);
+    if (m.regen) t.push(`÷ ${pct(m.regen)} hızlı dolar`);
+    if (m.startLv) t.push(`silahlar +${m.startLv} seviye`);
+    return t.join(' · ');
   }
-  // Oyun içinde alınınca hemen de işler
-  function gainPerma(def) {
-    save.perma = save.perma || {};
-    save.perma[def.id] = permaN(def.id) + 1;
+  const gearLv = id => (save.inv && save.inv[id]) || 0;
+  function equippedIds() { const e = save.equip || {}; return [e.pen, ...(e.items || [])].filter(id => id && gearLv(id) > 0); }
+  // Kuşanılan eşyaların toplam etkisi
+  function totalMods() {
+    const m = { pow: [0, 0, 0], hp: 0, armor: 0, fire: 0, spd: 0, xp: 0, ammo: 0, regen: 0, startLv: 0 };
+    for (const id of equippedIds()) {
+      const g = GEAR_BY[id].mods(gearLv(id));
+      for (const k in g) { if (k === 'pow') g.pow.forEach((v, i) => { m.pow[i] += v; }); else m[k] += g[k]; }
+    }
+    m.armor = Math.min(60, m.armor);
+    return m;
+  }
+  const xpMul = () => 1 + S.gm.xp / 100;
+  const moveMul = () => 1 + S.gm.spd / 100;
+  const fireMul = () => 1 / (1 + S.gm.fire / 100);
+  // Bölüm başında kuşanılan eşyaları uygula
+  function applyGear() {
+    const m = S.gm = totalMods();
+    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + m.hp;
+    S.ammoCap = AMMO_CAP + m.ammo; S.ammo[2] = S.ammoCap;
+    S.wlv = [1, 1, 1].map(v => Math.min(MAX_WLV, v + m.startLv));
+  }
+  // Eski kayıttaki kalıcı eşyaları envantere taşı ve kuşan
+  function migrateSave() {
+    save.inv = save.inv || {};
+    save.equip = save.equip || { pen: null, items: [null, null, null] };
+    if (save.perma) {
+      const map = { kapak: 'bant', murekkep: 'murekkep', kartus: 'kartus', ayakkabi: 'ayakkabi', uc: 'kursun', hizli: 'tiras', kalemlik: 'kalemlik' };
+      for (const k in save.perma) if (map[k] && save.perma[k] > 0) save.inv[map[k]] = Math.min(GEAR_MAX_LV, Math.max(gearLv(map[k]), save.perma[k]));
+      delete save.perma;
+      const own = GEAR.filter(g => gearLv(g.id) > 0).sort((a, b) => b.r - a.r || gearLv(b.id) - gearLv(a.id));
+      const pen = own.find(g => g.pen); if (pen) save.equip.pen = pen.id;
+      save.equip.items = own.filter(g => !g.pen).slice(0, ITEM_SLOTS).map(g => g.id);
+      while (save.equip.items.length < ITEM_SLOTS) save.equip.items.push(null);
+      writeSave();
+    }
+  }
+  migrateSave();
+
+  // Yerden alınan eşya envantere girer (bu bölümde etkisi yok, sonraki bölümde kuşanılır)
+  function collectGear(def) {
+    const lv = gearLv(def.id);
+    let line;
+    if (lv >= GEAR_MAX_LV) { const m = 20 * (def.r + 1); save.money += m; line = `En üst seviyede · +${m} para`; }
+    else { save.inv[def.id] = lv + 1; line = lv ? `Seviye ${lv + 1}/${GEAR_MAX_LV}` : 'Envantere eklendi'; }
     writeSave();
-    if (def.id === 'kapak') { S.maxHp += 5; S.hp += 5; }
-    else if (def.id === 'kalemlik') { S.maxHp += 10; S.hp += 10; [0, 1, 2].forEach(upgradeWeapon); }
-    else if (def.id === 'kartus') { S.ammoCap++; S.ammo[2]++; }
-    else if (def.id === 'uc') { upgradeWeapon(0); upgradeWeapon(1); }
+    return line;
   }
-  function dropPerma(x, y) {
-    const open = PERMA.filter(d => permaN(d.id) < d.max);
-    if (!open.length) { dropItem(x, y, true); return; }          // hepsi doluysa normal eşya
-    const r = rollRarity();
-    let pool = open.filter(d => d.r === r);
-    if (!pool.length) pool = open;
+  function dropGear(x, y, sure) {
+    const r = rollRarity(), pool = GEAR.filter(g => g.r === r);
     const def = pool[randi(0, pool.length - 1)];
-    S.items.push({ x, y, def, t: 0, perma: true });
-    addPart('ring', x, y, 0, 0, 0.7, '#d69a00', 10, { grow: 90 });
-    Snd.levelUp();
+    S.items.push({ x, y, def, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
+    addPart('ring', x, y, 0, 0, sure ? 0.7 : 0.5, sure ? '#d69a00' : RARITY[r].color, 10, sure ? { grow: 90 } : undefined);
+    sure ? Snd.levelUp() : Snd.ammo();
   }
+  const dropItem = (x, y) => dropGear(x, y, false);
+  const dropPerma = (x, y) => dropGear(x, y, true);
 
   function rollRarity() {
     let x = Math.random() * RARITY.reduce((a, r) => a + r.w, 0);
     for (let i = 0; i < RARITY.length; i++) { x -= RARITY[i].w; if (x < 0) return i; }
     return 0;
-  }
-  function dropItem(x, y, sure) {
-    const r = rollRarity(), pool = ITEMS.filter(it => it.r === r);
-    const def = pool[randi(0, pool.length - 1)];
-    S.items.push({ x, y, def, t: 0 });   // düştüğü yerde kalır, kaybolmaz
-    addPart('ring', x, y, 0, 0, 0.5, RARITY[r].color, 10);
-    Snd.ammo();
   }
   function updateItems(dt) {
     const cx = S.px, cy = S.py + 20;
@@ -1195,26 +1230,14 @@
       if (d < 46) {
         it.dead = true;
         const R = RARITY[it.def.r];
-        if (it.perma) {
-          gainPerma(it.def);
-          popup(S.px, S.py - 120, [
-            { text: `KALICI · ${R.name}`, color: '#d69a00', size: 20, font: UI_FONT },
-            { text: it.def.name, color: R.color, size: 30, font: NUM_FONT },
-            { text: `${it.def.desc} (${permaN(it.def.id)}/${it.def.max})`, color: INK, size: 20, font: UI_FONT },
-          ], 2.0);
-          burst(it.x, it.y, 20, '#d69a00');
-          Snd.win();
-          continue;
-        }
-        const res = it.def.use();
+        const line = collectGear(it.def);
         popup(S.px, S.py - 120, [
-          { text: `${R.name}${it.def.pen ? ' kalem' : ''}`, color: R.color, size: 20, font: UI_FONT },
+          { text: `${R.name}${it.def.pen ? ' kalem' : ' eşya'}`, color: R.color, size: 20, font: UI_FONT },
           { text: it.def.name, color: R.color, size: 30, font: NUM_FONT },
-          { text: typeof res === 'string' ? res : it.def.desc, color: INK, size: 20, font: UI_FONT },
-        ], 1.6);
-        burst(it.x, it.y, 12, R.color);
-        Snd.levelUp();
-        if (S.mode !== 'play') break;
+          { text: line, color: INK, size: 20, font: UI_FONT },
+        ], 1.8);
+        burst(it.x, it.y, it.sure ? 20 : 12, it.sure ? '#d69a00' : R.color);
+        it.sure ? Snd.win() : Snd.levelUp();
       }
     }
     S.items = S.items.filter(it => !it.dead);
@@ -1227,7 +1250,7 @@
     S = newState();
     S.pointer = pointer; S.pointer.down = false;
     S.stage = s; S.cfg = stageCfg(s);
-    applyPerma();
+    applyGear();
     paper = s % 2 === 0 ? 'grid' : 'lined';
     renderBackground();
     setupMap();
@@ -1303,8 +1326,8 @@
     const p = S.pointer; S = newState(); S.pointer = p;
     setMode('stages');
     $('stTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı`;
-    const owned = PERMA.filter(d => permaN(d.id) > 0).map(d => `${d.name} ${permaN(d.id)}/${d.max}`);
-    $('stPerma').textContent = owned.length ? `Kalıcı eşyalar: ${owned.join(' · ')}` : 'Kalıcı eşya yok: tek/çift ya da asal kombosu yap!';
+    const eq = equippedIds().map(id => GEAR_BY[id].name);
+    $('stPerma').textContent = eq.length ? `Kuşanılan: ${eq.join(' · ')}` : 'Kuşanılan eşya yok';
     const grid = $('stGrid');
     grid.innerHTML = '';
     for (let s = 1; s <= STAGES; s++) {
@@ -1313,11 +1336,73 @@
       b.className = 'stage' + (done ? ' done' : '') + (s >= 17 ? ' hard' : '');
       b.disabled = locked;
       b.innerHTML = `<span class="n">${s}</span><span class="st">${locked ? 'kilitli' : done ? '✓ geçildi' : s >= 17 ? 'çok zor' : 'oyna'}</span>`;
-      if (!locked) b.addEventListener('click', () => startStage(s));
+      if (!locked) b.addEventListener('click', () => showGear(s));
       grid.appendChild(b);
     }
     showOverlay('stages');
   }
+  // ---------- kuşanma ekranı ----------
+  let gearStage = null, gearSel = 'pen';
+  function showGear(stage) {
+    gearStage = stage;
+    setMode('gear');
+    $('gearTitle').textContent = stage ? `Bölüm ${stage}: kuşan` : 'Eşyalar';
+    $('btnGearGo').style.display = stage ? '' : 'none';
+    $('btnGearGo').textContent = 'Başla';
+    $('btnGearBack').textContent = stage ? 'Bölümler' : 'Geri';
+    renderGear();
+    showOverlay('gear');
+  }
+  function equipGear(id) {
+    const E = save.equip, g = GEAR_BY[id];
+    if (g.pen) E.pen = E.pen === id ? null : id;
+    else {
+      const at = E.items.indexOf(id);
+      if (at >= 0) E.items[at] = null;
+      else {
+        let slot = typeof gearSel === 'number' ? gearSel : E.items.indexOf(null);
+        if (slot < 0) slot = 0;
+        E.items[slot] = id;
+        const nx = E.items.indexOf(null); gearSel = nx >= 0 ? nx : slot;
+      }
+    }
+    writeSave(); Snd.select(); renderGear();
+  }
+  function renderGear() {
+    const E = save.equip;
+    const card = (g, lv) => `<span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span class="nm">${g.name}</span>` +
+      `<span class="st">${'★'.repeat(lv)}${'☆'.repeat(GEAR_MAX_LV - lv)}</span><span class="ds">${modsText(g.mods(lv))}</span>`;
+    const slots = $('gearSlots'); slots.innerHTML = '';
+    [['pen', E.pen, 'Kalem'], ...E.items.map((id, i) => [i, id, `Eşya ${i + 1}`])].forEach(([key, id, lbl]) => {
+      const b = document.createElement('button');
+      const g = id && GEAR_BY[id];
+      b.className = 'slot' + (g ? ' full' : '') + (gearSel === key ? ' sel' : '');
+      if (g) b.style.borderColor = RARITY[g.r].color;
+      b.innerHTML = g ? `<span class="lbl">${lbl}</span><span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span>${g.name}</span>` : `<span class="lbl">${lbl}</span><span class="ic">+</span><span>boş</span>`;
+      b.addEventListener('click', () => {
+        if (gearSel === key && g) { if (key === 'pen') E.pen = null; else E.items[key] = null; writeSave(); }
+        gearSel = key; Snd.select(); renderGear();
+      });
+      slots.appendChild(b);
+    });
+    const m = totalMods();
+    $('gearStats').textContent = `Can ${PLAYER_MAX_HP + m.hp}` + (modsText(m) ? ` · ${modsText(m)}` : '');
+    const grid = $('gearGrid'); grid.innerHTML = '';
+    // seçili yuvaya uyan eşyalar önce, nadirden sıradana
+    const own = GEAR.filter(g => gearLv(g.id) > 0)
+      .sort((a, b) => ((gearSel === 'pen') === b.pen) - ((gearSel === 'pen') === a.pen) || b.r - a.r || gearLv(b.id) - gearLv(a.id));
+    if (!own.length) grid.innerHTML = '<p class="gear-empty">Henüz eşya yok. Sayıları sil, eşya düşür; kombolar kesin eşya verir!</p>';
+    for (const g of own) {
+      const b = document.createElement('button');
+      const on = E.pen === g.id || E.items.includes(g.id);
+      b.className = 'gcard' + (on ? ' on' : '');
+      b.style.borderColor = RARITY[g.r].color;
+      b.innerHTML = card(g, gearLv(g.id));
+      b.addEventListener('click', () => equipGear(g.id));
+      grid.appendChild(b);
+    }
+  }
+
   function pauseGame() { if (S.mode !== 'play') return; setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
   function resumeGame() { if (S.mode !== 'pause') return; Snd.init(); setMode('play'); showOverlay(null); }
   function toMenu() {
@@ -1360,7 +1445,7 @@
     // ÷ mermileri kendiliğinden dolar
     for (let i = 2; i < NW; i++) {
       if (S.ammo[i] < S.ammoCap) {
-        S.ammoT[i] += dt;
+        S.ammoT[i] += dt * (1 + (S.gm ? S.gm.regen : 0) / 100);
         if (S.ammoT[i] >= AMMO_REGEN) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
       } else S.ammoT[i] = 0;
     }
@@ -1917,18 +2002,18 @@
       ctx.fillStyle = R.color; ctx.globalAlpha = 0.25;
       ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(clock * 6) * 3, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
-      if (it.perma) {
-        // kalıcı eşya: dönen altın yıldız halkası
+      if (it.sure) {
+        // kombo ödülü: dönen altın yıldız halkası
         ctx.save(); ctx.rotate(clock * 1.5);
         ctx.strokeStyle = '#d69a00'; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
         ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         ctx.restore();
       }
-      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = it.perma ? '#d69a00' : R.color; ctx.lineWidth = it.perma ? 4 : 3;
+      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = it.sure ? '#d69a00' : R.color; ctx.lineWidth = it.sure ? 4 : 3;
       ctx.fillRect(-17, -20, 34, 40); ctx.strokeRect(-17, -20, 34, 40);
       ctx.font = `22px ${NUM_FONT}`; ctx.fillStyle = R.color;
       ctx.fillText(it.def.icon, 0, 1);
-      if (it.perma) { ctx.font = `16px ${NUM_FONT}`; ctx.fillStyle = '#d69a00'; ctx.fillText('★', 14, -18); }
+      if (it.sure) { ctx.font = `16px ${NUM_FONT}`; ctx.fillStyle = '#d69a00'; ctx.fillText('★', 14, -18); }
       ctx.restore();
     }
   }
@@ -2436,7 +2521,7 @@
     const sx = canvas.width / W, sy = canvas.height / H;
     const ox = S.shake > 0 ? rand(-1, 1) * S.shake : 0, oy = S.shake > 0 ? rand(-1, 1) * S.shake : 0;
     ctx.setTransform(sx, 0, 0, sy, (ox - S.cam.x) * sx, (oy - S.cam.y) * sy);
-    const inGame = S.mode !== 'menu' && S.mode !== 'stages';
+    const inGame = !['menu', 'stages', 'gear'].includes(S.mode);
     drawPaper();
     // dünya: yalnızca oyun alanında görünür
     ctx.save();
@@ -2458,7 +2543,7 @@
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     if (inGame) drawOffscreen();
     drawTouchControls();
-    if (S.mode !== 'menu' && S.mode !== 'stages') { drawHUD(boil); drawBossBar(); }
+    if (!['menu', 'stages', 'gear'].includes(S.mode)) { drawHUD(boil); drawBossBar(); }
     drawCards(boil);
     if (S.hurt > 0) {
       ctx.fillStyle = `rgba(212,58,47,${S.hurt * 0.18})`;
@@ -2882,6 +2967,7 @@
       else if (e.key === 'Escape' || e.code === 'KeyP') pauseGame();
     } else if (S.mode === 'pause' && (e.key === 'Escape' || e.code === 'KeyP')) resumeGame();
     else if (S.mode === 'menu' && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startGame(); }
+    else if (S.mode === 'gear' && gearStage && e.key === 'Enter') { e.preventDefault(); startStage(gearStage); }
     else if (S.mode === 'over' && $('over').classList.contains('show') && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startStage(S.stage); }
   });
   window.addEventListener('keyup', e => {
@@ -2899,7 +2985,11 @@
   $('btnStart').addEventListener('click', startGame);
   $('btnRetry').addEventListener('click', () => startStage(S.stage));
   $('btnOverStages').addEventListener('click', startGame);
-  $('btnNext').addEventListener('click', () => startStage(Math.min(STAGES, S.stage + 1)));
+  $('btnNext').addEventListener('click', () => showGear(Math.min(STAGES, S.stage + 1)));
+  $('btnGearGo').addEventListener('click', () => { if (gearStage) startStage(gearStage); });
+  $('btnGearBack').addEventListener('click', () => { if (gearStage) showStages(); else toMenu(); });
+  $('btnMenuGear').addEventListener('click', () => { Snd.init(); showGear(null); });
+  $('btnStagesGear').addEventListener('click', () => showGear(null));
   $('btnClearStages').addEventListener('click', startGame);
   $('btnStagesBack').addEventListener('click', toMenu);
   for (const b of document.querySelectorAll('#quiz [data-k]')) b.addEventListener('click', () => quizKey(b.dataset.k));
@@ -2911,7 +3001,7 @@
   // ---------- başlat ----------
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
-      get S() { return S; }, get save() { return save; }, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, PERMA, permaN, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      get S() { return S; }, get save() { return save; }, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, GEAR, totalMods, showGear, collectGear, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }
