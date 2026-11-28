@@ -25,6 +25,7 @@ Tarayıcıda oynanan matematik aksiyon oyunu. Sayılar defter sayfasında çöp 
 - **Üslü sayı** (`2³`, `3²`): ilk vuruşta açılır ve değeri kadar küçük sayıya bölünür (en fazla 9 parça, toplam korunur).
 - **Şifacı** (`+1` rozeti): 3 saniyede bir aurasındaki diğer sayıları 1 büyütür. Oyuncudan uzak durur.
 - **± Değişken sayı**: 2 saniye artı, 2 saniye eksi olur (`+5` → `−5` → `+5`…). Halka işaret değişimine kalan süreyi gösterir; doğru silahı o anki işarete göre seç. 2. bölümden itibaren çıkar.
+- **Büyüyen sayı** (dışa oklar): bekledikçe sıfırdan uzaklaşır; önce 1,4 saniyede bir, zamanla saniyede 2 kez büyür. 2. bölümün sonundan itibaren çıkar.
 - **Kahve lekeli**: leke 10 saniyede yavaş yavaş kurur; kuruyana kadar sayı görünmez ama vurulabilir.
 
 Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, şifacı 4.–5. bölümden itibaren).
@@ -38,6 +39,22 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 - **Pergel** (2. bölümden itibaren): halkasında 10 saniye durursan (çıkınca dolum geri akar) pergel dönerek bir çember çizer. 8 saniye boyunca çemberdeki sayılar her saniye 5 sıfıra yaklaşır. Sonra 15 saniye dinlenir.
 - **Zımba**: yanından geçince 4'ten geri sayar, sonra çat diye iner ve geniş bir alandaki sayıları birbirine zımbalar. Zımbalı sayılar tek sıra hâlinde, %50 yavaş birlikte yürür. 20 saniye sonra yeniden kullanılır.
 
+## Kalıcı eşyalar
+
+Yalnızca kombolardan düşer (altın yıldızlı kart). Alınca kayda yazılır ve bütün bölümlerde geçerli olur; bölüm seçme ekranında listelenir.
+
+| Eşya | Nadirlik | Etki | En fazla |
+|---|---|---|---|
+| Kalın defter kapağı | Sıradan | +5 en fazla can | 10 |
+| Mürekkep hazinesi | Sıradan | +%5 XP | 10 |
+| Yedek kartuş | Nadir | +1 ÷ mermi kapasitesi | 5 |
+| Hafif ayakkabı | Nadir | +%4 yürüme hızı | 5 |
+| Keskin uç | Epik | − ve + 1 seviye yukarıdan başlar | 5 |
+| Hızlı kalem | Epik | +%5 atış hızı | 5 |
+| Altın kalemlik | Efsanevi | Tüm silahlar +1 seviyeden başlar, +10 can | 3 |
+
+Hepsi dolunca kombolar normal eşya düşürür.
+
 ## Dalga süresi
 
 - Boss olmayan dalgaların süresi var: zorluğa göre 30 saniyeden 10 saniyeye iner.
@@ -49,8 +66,8 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 - Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir.
 - Her öldürmede %3 eşya düşme şansı. Nadirlik: Sıradan %60, Nadir %27, Epik %10, Efsanevi %3.
 - Eşyalar: Yara bandı, Mürekkep şişesi, Yedek uçlar, Kalemtıraş, Silgi kalkanı; kalemler: Renkli kalem (bir silah +1), Altın dolma kalem (tüm silahlar +1).
-- Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir eşya düşer (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
-- **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 eşya düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
+- Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir **kalıcı eşya** düşer (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
+- **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 **kalıcı eşya** düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
 
 ## XP ve seviye
 
@@ -59,7 +76,7 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 ## Bölümler ve bosslar
 
 - 20 bölüm, her biri 10 dalga. 5. ve 10. dalgalar silgi bossu.
-- Zorluk 1–16 arası yumuşak artar, 17–20 sert sıçrar.
+- Zorluk 1–16 arası yumuşak artar, 17–20 sert sıçrar. Bütün bölümler ayrıca %20 zorlaştırıldı (`DIFF = 1.2`): sayı büyüklüğü, düşman sayısı, hız, temas hasarı, doğma sıklığı ve boss canı ×1,2; dalga süresi ÷1,2.
 - Bosslar: Şişko, Şapkalı (küçük sayı çağırır), Koşucu (atılır), Öğretmen (hesap makinesi sorusu sorar), Zombi (kendini onarır), Ninja (ışınlanır, kırıntı fırlatır), Hayalet (görünmez olur), İkiz, Kral; 20. bölümün sonunda Dev Silgi.
 - Bosslarda ÷ zırhı: tek ÷ vuruşu başlangıç değerinin en fazla %12'sini götürür.
 - Bölümü ilk kez geçmek +1 yetenek puanı verir; para her seferinde verilir, ölünce geçilen dalga oranında. İlerleme `localStorage`'da (`sm_save_v1`).

@@ -246,3 +246,11 @@ button.big {
 }
 
 .score.reward { font-size: calc(var(--s) * 38px); line-height: 1.25; }
+
+.perma {
+  font-size: calc(var(--s) * 17px);
+  color: #a07400;
+  text-align: center;
+  line-height: 1.2;
+  margin: 0 calc(var(--s) * 16px) calc(var(--s) * 8px);
+}

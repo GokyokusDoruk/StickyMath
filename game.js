@@ -64,15 +64,18 @@
   const STAGES = 20, WAVES = 10;
   const isBossWave = w => w === 5 || w === 10;
   // Zorluk eğrisi: 1–16 yumuşak artar, 17–20 sert sıçrar.
+  // Bütün bölümler %20 daha zor: sayı büyüklüğü, düşman sayısı, hız, hasar, doğma sıklığı,
+  // boss canı ve dalga süresi bu çarpanla ölçeklenir.
+  const DIFF = 1.2;
   function stageCfg(s) {
     const hard = Math.max(0, s - 16);                     // 0..4
     const hardMul = 1 + hard * 0.45;
     return {
-      mult: (1 + (s - 1) * 0.12) * hardMul,              // sayıların büyüklüğü
-      spd: 1 + (s - 1) * 0.02 + hard * 0.14,             // düşman hızı
+      mult: (1 + (s - 1) * 0.12) * hardMul * DIFF,       // sayıların büyüklüğü
+      spd: (1 + (s - 1) * 0.02 + hard * 0.14) * DIFF,    // düşman hızı
       extra: Math.floor(s / 4) + hard * 3,               // dalgaya eklenen düşman
-      dmg: 1 + (s - 1) * 0.03 + hard * 0.3,              // temas hasarı çarpanı
-      gap: Math.max(0.45, 1.9 - s * 0.035 - hard * 0.12), // doğma aralığı
+      dmg: (1 + (s - 1) * 0.03 + hard * 0.3) * DIFF,     // temas hasarı çarpanı
+      gap: Math.max(0.45, 1.9 - s * 0.035 - hard * 0.12) / DIFF, // doğma aralığı
       hardMul,
     };
   }
@@ -101,7 +104,7 @@
 
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0 });
+  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, perma: {} });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -281,7 +284,7 @@
   // pow üslü sayı, heal +1 auralı şifacı, zero sıfır tuzağı (dalga sayısına girmez).
   function genWave(w) {
     const c = S.cfg, s = S.stage;
-    const n = Math.min(4 + w + c.extra, 26);
+    const n = Math.min(Math.round((4 + w + c.extra) * DIFF), 31);
     const maxV = Math.max(4, Math.round((4 + w * 2.5) * c.mult));
     const out = [];
     const special = Math.min(0.45, 0.1 + s * 0.02 + w * 0.012);
@@ -295,6 +298,7 @@
         const pool = [];
         if (s >= 2 || w >= 6) pool.push('coffee');
         if (s >= 2) pool.push('flip');
+        if (s >= 3 || (s === 2 && w >= 6)) pool.push('grow');
         if (s >= 3 || (s === 2 && w >= 6)) pool.push('abs');
         if (s >= 4 || (s === 3 && w >= 6)) pool.push('pow');
         if ((s >= 5 || (s === 4 && w >= 6)) && healers < 1 + Math.floor(s / 8)) pool.push('heal');
@@ -359,7 +363,7 @@
 
   function spawnEnemy(v, at, extra) {
     const { x, y } = at || spawnPos(260);
-    const spd = Math.min(70, (22 + S.wave * 2 + rand(0, 10)) * S.cfg.spd);
+    const spd = Math.min(70 * DIFF, (22 + S.wave * 2 + rand(0, 10)) * S.cfg.spd);
     const e = {
       id: S.nextId++, value: v, prev: v, v0: v, x, y, vx: 0, vy: 0, r: radiusFor(v),
       pop: 0, change: 0, flash: 0, write: 0, spd, wob: Math.random() * 6.28, dead: false, wave: S.wave,
@@ -370,6 +374,7 @@
     return e;
   }
 
+  const GROW_START = 1.4, GROW_MIN = 0.5;   // büyüyen sayı: büyüme aralığı zamanla kısalır
   const FLIP_TIME = 2;                  // ± değişken sayı: 2 sn artı, 2 sn eksi
   const POW_FORMS = [[2, 2], [2, 3], [3, 2]];
   const POW_FORMS_HARD = [[2, 4], [3, 3], [4, 2], [5, 2]];
@@ -380,6 +385,7 @@
     heal: ['Şifacı +1', '3 sn\'de bir yanındakileri büyütür'],
     coffee: ['Kahve lekesi', 'Leke kuruyunca sayı görünür'],
     flip: ['± Değişken sayı', '2 sn artı, 2 sn eksi'],
+    grow: ['Büyüyen sayı', 'Bekledikçe sıfırdan uzaklaşır'],
   };
 
   // Kalabalığın ortası: rastgele bir düşmanın yanı
@@ -405,6 +411,7 @@
       e = spawnEnemy(sg * b ** x, null, { base: b, exp: x });
     } else if (q.kind === 'heal') e = spawnEnemy(q.v, null, { heal: true, healT: 3, healPulse: 0, spd: 0 });
     else if (q.kind === 'coffee') e = spawnEnemy(q.v, null, { coffee: 10 });
+    else if (q.kind === 'grow') e = spawnEnemy(q.v, null, { grow: true, growT: GROW_START, growAge: 0, growPulse: 0 });
     else if (q.kind === 'flip') e = spawnEnemy(Math.abs(q.v), null, { flip: true, flipT: FLIP_TIME, flipAnim: 0 });
     else e = spawnEnemy(q.v);
     if (e.heal) e.spd = Math.min(45, (16 + S.wave) * S.cfg.spd);
@@ -431,7 +438,7 @@
 
   function bossHp(s, w, B) {
     const base = w === WAVES ? 80 + s * 25 : 40 + s * 12;
-    return Math.max(10, Math.round(base * stageCfg(s).hardMul * B.hp));
+    return Math.max(10, Math.round(base * stageCfg(s).hardMul * B.hp * DIFF));
   }
 
   function spawnBoss(type) {
@@ -527,7 +534,7 @@
     S.prime++;
     if (S.prime === PRIME_START) { addLabel(S.px, S.py - 136, 'Asal sayı kombosu!', '#d69a00', 24); Snd.select(); }
     else if (S.prime > PRIME_START) {
-      dropItem(e.x, e.y, true);
+      dropPerma(e.x, e.y);
       addLabel(e.x, e.y - 40, `${e.v0} asal!`, '#d69a00', 24);
     }
   }
@@ -541,8 +548,8 @@
     }
     if (C.n === COMBO_SHOW) Snd.select();
     if (C.n >= COMBO_GOAL) {
-      dropItem(e.x, e.y, true);
-      popup(e.x, e.y - 50, [{ text: `${COMBO_GOAL} ${par ? 'tek' : 'çift'}!`, color: '#d69a00', size: 34, font: NUM_FONT }, { text: 'Ödül düştü', color: INK, size: 20, font: UI_FONT }], 1.4);
+      dropPerma(e.x, e.y);
+      popup(e.x, e.y - 50, [{ text: `${COMBO_GOAL} ${par ? 'tek' : 'çift'}!`, color: '#d69a00', size: 34, font: NUM_FONT }, { text: 'Kalıcı eşya düştü', color: INK, size: 20, font: UI_FONT }], 1.4);
       C.par = -1; C.n = 0;
     }
   }
@@ -714,7 +721,7 @@
       addPart('dot', hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.2, RED, rand(1.5, 2.5));
     }
     Snd.shoot();
-    S.fireCD = FIRE_CD * (S.buffs.rapid > 0 ? 0.55 : 1);
+    S.fireCD = FIRE_CD * (S.buffs.rapid > 0 ? 0.55 : 1) * fireMul();
   }
 
   function findTarget(x, y) {
@@ -1091,7 +1098,7 @@
   }
 
   // ---------- dalga süresi ----------
-  const waveDuration = (s, w) => Math.round(clamp(30 - (s - 1) * 0.9 - (w - 1) * 0.7, 10, 30));
+  const waveDuration = (s, w) => Math.round(clamp(30 - (s - 1) * 0.9 - (w - 1) * 0.7, 10, 30) / DIFF);
   function waveTimeUp() {
     // eski dalganın sayıları 2× hızlanır, yeni dalga hemen gelir
     let n = 0;
@@ -1123,6 +1130,49 @@
     { r: 2, name: 'Silgi kalkanı', icon: '▢', desc: '8 sn hasar yok', use() { S.buffs.shield = 8; } },
     { r: 3, name: 'Altın dolma kalem', icon: '✒', desc: 'Tüm silahlar +1, can dolar', pen: true, use() { [0, 1, 2].forEach(upgradeWeapon); S.hp = S.maxHp; } },
   ];
+  // Kalıcı eşyalar: yalnızca tek/çift ve asal kombolarından düşer, kayda yazılır, her bölümde geçerlidir.
+  const PERMA = [
+    { id: 'kapak', r: 0, name: 'Kalın defter kapağı', icon: '♥', desc: '+5 en fazla can', max: 10 },
+    { id: 'murekkep', r: 0, name: 'Mürekkep hazinesi', icon: 'xp', desc: '+%5 XP', max: 10 },
+    { id: 'kartus', r: 1, name: 'Yedek kartuş', icon: '÷', desc: '+1 ÷ mermi kapasitesi', max: 5 },
+    { id: 'ayakkabi', r: 1, name: 'Hafif ayakkabı', icon: '»', desc: '+%4 yürüme hızı', max: 5 },
+    { id: 'uc', r: 2, name: 'Keskin uç', icon: '✎', desc: '− ve + 1 seviye yukarıdan başlar', max: 5 },
+    { id: 'hizli', r: 2, name: 'Hızlı kalem', icon: '✎', desc: '+%5 atış hızı', max: 5 },
+    { id: 'kalemlik', r: 3, name: 'Altın kalemlik', icon: '✒', desc: 'Tüm silahlar +1 seviyeden başlar, +10 can', max: 3 },
+  ];
+  const permaN = id => (save.perma && save.perma[id]) || 0;
+  const xpMul = () => 1 + permaN('murekkep') * 0.05;
+  const moveMul = () => 1 + permaN('ayakkabi') * 0.04;
+  const fireMul = () => 1 / (1 + permaN('hizli') * 0.05);
+  // Bölüm başında kalıcı eşyaların etkisi
+  function applyPerma() {
+    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + permaN('kapak') * 5 + permaN('kalemlik') * 10;
+    S.ammoCap = AMMO_CAP + permaN('kartus'); S.ammo[2] = S.ammoCap;
+    const up = permaN('kalemlik');
+    S.wlv = [1 + permaN('uc') + up, 1 + permaN('uc') + up, 1 + up].map(v => Math.min(MAX_WLV, v));
+  }
+  // Oyun içinde alınınca hemen de işler
+  function gainPerma(def) {
+    save.perma = save.perma || {};
+    save.perma[def.id] = permaN(def.id) + 1;
+    writeSave();
+    if (def.id === 'kapak') { S.maxHp += 5; S.hp += 5; }
+    else if (def.id === 'kalemlik') { S.maxHp += 10; S.hp += 10; [0, 1, 2].forEach(upgradeWeapon); }
+    else if (def.id === 'kartus') { S.ammoCap++; S.ammo[2]++; }
+    else if (def.id === 'uc') { upgradeWeapon(0); upgradeWeapon(1); }
+  }
+  function dropPerma(x, y) {
+    const open = PERMA.filter(d => permaN(d.id) < d.max);
+    if (!open.length) { dropItem(x, y, true); return; }          // hepsi doluysa normal eşya
+    const r = rollRarity();
+    let pool = open.filter(d => d.r === r);
+    if (!pool.length) pool = open;
+    const def = pool[randi(0, pool.length - 1)];
+    S.items.push({ x, y, def, t: 0, perma: true });
+    addPart('ring', x, y, 0, 0, 0.7, '#d69a00', 10, { grow: 90 });
+    Snd.levelUp();
+  }
+
   function rollRarity() {
     let x = Math.random() * RARITY.reduce((a, r) => a + r.w, 0);
     for (let i = 0; i < RARITY.length; i++) { x -= RARITY[i].w; if (x < 0) return i; }
@@ -1142,7 +1192,19 @@
       const d = Math.hypot(it.x - cx, it.y - cy);
       if (d < 46) {
         it.dead = true;
-        const res = it.def.use(), R = RARITY[it.def.r];
+        const R = RARITY[it.def.r];
+        if (it.perma) {
+          gainPerma(it.def);
+          popup(S.px, S.py - 120, [
+            { text: `KALICI · ${R.name}`, color: '#d69a00', size: 20, font: UI_FONT },
+            { text: it.def.name, color: R.color, size: 30, font: NUM_FONT },
+            { text: `${it.def.desc} (${permaN(it.def.id)}/${it.def.max})`, color: INK, size: 20, font: UI_FONT },
+          ], 2.0);
+          burst(it.x, it.y, 20, '#d69a00');
+          Snd.win();
+          continue;
+        }
+        const res = it.def.use();
         popup(S.px, S.py - 120, [
           { text: `${R.name}${it.def.pen ? ' kalem' : ''}`, color: R.color, size: 20, font: UI_FONT },
           { text: it.def.name, color: R.color, size: 30, font: NUM_FONT },
@@ -1163,6 +1225,7 @@
     S = newState();
     S.pointer = pointer; S.pointer.down = false;
     S.stage = s; S.cfg = stageCfg(s);
+    applyPerma();
     paper = s % 2 === 0 ? 'grid' : 'lined';
     renderBackground();
     setupMap();
@@ -1238,6 +1301,8 @@
     const p = S.pointer; S = newState(); S.pointer = p;
     setMode('stages');
     $('stTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı`;
+    const owned = PERMA.filter(d => permaN(d.id) > 0).map(d => `${d.name} ${permaN(d.id)}/${d.max}`);
+    $('stPerma').textContent = owned.length ? `Kalıcı eşyalar: ${owned.join(' · ')}` : 'Kalıcı eşya yok: tek/çift ya da asal kombosu yap!';
     const grid = $('stGrid');
     grid.innerHTML = '';
     for (let s = 1; s <= STAGES; s++) {
@@ -1362,8 +1427,9 @@
     const ml = Math.hypot(mx, my);
     if (ml > 1) { mx /= ml; my /= ml; }
     const r = Math.min(1, dt * 14);
-    S.pvx += (mx * MOVE_SPEED - S.pvx) * r;
-    S.pvy += (my * MOVE_SPEED - S.pvy) * r;
+    const ms = MOVE_SPEED * moveMul();
+    S.pvx += (mx * ms - S.pvx) * r;
+    S.pvy += (my * ms - S.pvy) * r;
     S.px += S.pvx * dt;
     S.py += S.pvy * dt;
     // devrilmiş cetveller duvardır: ayak noktası içlerinden geçemez
@@ -1408,6 +1474,17 @@
       e.flash = Math.max(0, e.flash - dt * 5);
       if (e.write < 1) { e.write = Math.min(1, e.write + dt * 2.2); continue; }
       if (e.coffee > 0) e.coffee = Math.max(0, e.coffee - dt);
+      if (e.grow) {
+        e.growAge += dt; e.growPulse = Math.max(0, e.growPulse - dt * 3);
+        e.growT -= dt;
+        if (e.growT <= 0) {
+          e.growT = Math.max(GROW_MIN, GROW_START - e.growAge * 0.04);
+          if (e.value !== 0 && Math.abs(e.value) < 99999) {
+            e.prev = e.value; e.value += Math.sign(e.value); e.growPulse = 1; e.pop = Math.max(e.pop, 0.25);
+            e.r = enemyRadius(e);
+          }
+        }
+      }
       if (e.flip) {
         e.flipAnim = Math.max(0, e.flipAnim - dt * 4);
         e.flipT -= dt;
@@ -1491,7 +1568,7 @@
         o.vx *= Math.pow(0.15, dt); o.vy *= Math.pow(0.15, dt);
       } else { o.vx *= Math.pow(0.02, dt); o.vy *= Math.pow(0.02, dt); }
       o.x += o.vx * dt; o.y += o.vy * dt;
-      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val); if (S.mode !== 'play') break; }
+      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val * xpMul()); if (S.mode !== 'play') break; }
     }
     S.orbs = S.orbs.filter(o => !o.dead);
   }
@@ -1611,6 +1688,17 @@
             ctx.lineWidth = 3 + 4 * (left / per);
             ctx.beginPath(); ctx.moveTo(bx + noise(e.id + side) * 1.5, -26); ctx.lineTo(bx + noise(e.id + side + 2) * 1.5, 26); ctx.stroke();
           }
+        }
+        if (e.grow) {
+          // büyüyen sayı: dışa doğru oklar, her büyümede nabız
+          const col = e.value < 0 ? '#2f6fd1' : '#c0392b', R = e.r * (0.95 + e.growPulse * 0.25);
+          ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.globalAlpha = 0.35 + e.growPulse * 0.5;
+          for (let k = 0; k < 4; k++) {
+            const a = k * Math.PI / 2 + Math.PI / 4, c = Math.cos(a), sn = Math.sin(a);
+            ctx.beginPath(); ctx.moveTo(c * R, sn * R); ctx.lineTo(c * (R + 12), sn * (R + 12)); ctx.stroke();
+            ctx.beginPath(); ctx.moveTo(c * (R + 12) - (c - sn) * 5, sn * (R + 12) - (sn + c) * 5); ctx.lineTo(c * (R + 12), sn * (R + 12)); ctx.lineTo(c * (R + 12) - (c + sn) * 5, sn * (R + 12) - (sn - c) * 5); ctx.stroke();
+          }
+          ctx.globalAlpha = 1;
         }
         if (e.heal) {
           ctx.fillStyle = '#2f9a6a'; ctx.strokeStyle = PAPER; ctx.lineWidth = 3;
@@ -1827,10 +1915,18 @@
       ctx.fillStyle = R.color; ctx.globalAlpha = 0.25;
       ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(clock * 6) * 3, 0, Math.PI * 2); ctx.fill();
       ctx.globalAlpha = 1;
-      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = R.color; ctx.lineWidth = 3;
+      if (it.perma) {
+        // kalıcı eşya: dönen altın yıldız halkası
+        ctx.save(); ctx.rotate(clock * 1.5);
+        ctx.strokeStyle = '#d69a00'; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
+        ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.restore();
+      }
+      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = it.perma ? '#d69a00' : R.color; ctx.lineWidth = it.perma ? 4 : 3;
       ctx.fillRect(-17, -20, 34, 40); ctx.strokeRect(-17, -20, 34, 40);
       ctx.font = `22px ${NUM_FONT}`; ctx.fillStyle = R.color;
       ctx.fillText(it.def.icon, 0, 1);
+      if (it.perma) { ctx.font = `16px ${NUM_FONT}`; ctx.fillStyle = '#d69a00'; ctx.fillText('★', 14, -18); }
       ctx.restore();
     }
   }
@@ -2813,7 +2909,7 @@
   // ---------- başlat ----------
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
-      get S() { return S; }, get save() { return save; }, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      get S() { return S; }, get save() { return save; }, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, PERMA, permaN, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }
