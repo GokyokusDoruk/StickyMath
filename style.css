@@ -291,3 +291,4 @@ button.gcard.on::after { content: '✓'; position: absolute; top: calc(var(--s) 
 .gcard .ds { font-size: calc(var(--s) * 13px); opacity: .7; }
 .gear-empty { grid-column: 1 / -1; opacity: .6; font-size: calc(var(--s) * 18px); padding: calc(var(--s) * 20px); }
 .gear-btns { display: flex; gap: calc(var(--s) * 12px); align-items: center; }
+.gcard .art, .slot .art { width: calc(var(--s) * 44px); height: calc(var(--s) * 44px); }

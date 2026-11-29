@@ -1214,7 +1214,9 @@
   function dropGear(x, y, sure) {
     const def = rollGear(), r = def.r;
     S.items.push({ x, y, def, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
-    addPart('ring', x, y, 0, 0, sure ? 0.7 : 0.5, sure ? '#d69a00' : RARITY[r].color, 10, sure ? { grow: 90 } : undefined);
+    addPart('ring', x, y, 0, 0, 0.8, RARITY[r].color, 10, { grow: 70 + r * 25 });
+    if (sure) addPart('ring', x, y, 0, 0, 0.7, '#d69a00', 10, { grow: 90 });
+    for (let k = 0; k < 10 + r * 6; k++) { const a = rand(0, Math.PI * 2), sp = rand(80, 220); addPart('dot', x, y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.4, 0.8), RARITY[r].color, rand(2, 4)); }
     sure ? Snd.levelUp() : Snd.ammo();
   }
   const dropItem = (x, y) => dropGear(x, y, false);
@@ -1374,7 +1376,7 @@
   }
   function renderGear() {
     const E = save.equip;
-    const card = (g, lv) => `<span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span class="nm">${g.name}</span>` +
+    const card = (g, lv) => `<img class="art" src="${gearArtURL(g.id)}" alt="" style="filter:drop-shadow(0 0 4px ${RARITY[g.r].color})"><span class="nm">${g.name}</span>` +
       `<span class="st">${'★'.repeat(lv)}${'☆'.repeat(GEAR_MAX_LV - lv)}</span><span class="ds">${modsText(g.mods(lv))}</span>`;
     const slots = $('gearSlots'); slots.innerHTML = '';
     [['pen', E.pen, 'Kalem'], ...E.items.map((id, i) => [i, id, `Eşya ${i + 1}`])].forEach(([key, id, lbl]) => {
@@ -1382,7 +1384,7 @@
       const g = id && GEAR_BY[id];
       b.className = 'slot' + (g ? ' full' : '') + (gearSel === key ? ' sel' : '');
       if (g) b.style.borderColor = RARITY[g.r].color;
-      b.innerHTML = g ? `<span class="lbl">${lbl}</span><span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span>${g.name}</span>` : `<span class="lbl">${lbl}</span><span class="ic">+</span><span>boş</span>`;
+      b.innerHTML = g ? `<span class="lbl">${lbl}</span><img class="art" src="${gearArtURL(g.id)}" alt=""><span>${g.name}</span>` : `<span class="lbl">${lbl}</span><span class="ic">+</span><span>boş</span>`;
       b.addEventListener('click', () => {
         if (gearSel === key && g) { if (key === 'pen') E.pen = null; else E.items[key] = null; writeSave(); }
         gearSel = key; Snd.select(); renderGear();
@@ -1997,27 +1999,163 @@
     for (const it of S.items) if (!onScreen(it)) arrow(it.x, it.y, RARITY[it.def.r].color, 11);
   }
 
+  // ---------- eşya görselleri: her kalem ve eşya el çizimi; ±24 birimlik alana çizilir ----------
+  function rr(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  // Çapraz duran kalem gövdesi: gövde rengi, uç rengi ve arka kısım
+  function penShape(c, body, cap, nib, opts = {}) {
+    c.save(); c.rotate(-Math.PI / 4);
+    c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+    const L = opts.len || 40, W = opts.w || 9, x0 = -L / 2;
+    // uç
+    c.fillStyle = nib; c.beginPath(); c.moveTo(L / 2 - 2, -W / 2); c.lineTo(L / 2 + (opts.tip || 10), 0); c.lineTo(L / 2 - 2, W / 2); c.closePath(); c.fill(); c.stroke();
+    if (opts.lead) { c.fillStyle = opts.lead; c.beginPath(); c.moveTo(L / 2 + (opts.tip || 10) - 4, -1.6); c.lineTo(L / 2 + (opts.tip || 10), 0); c.lineTo(L / 2 + (opts.tip || 10) - 4, 1.6); c.fill(); }
+    // gövde
+    c.fillStyle = body; rr(c, x0, -W / 2, L, W, opts.round ? W / 2 : 2); c.fill(); c.stroke();
+    if (opts.stripe) { c.fillStyle = opts.stripe; c.fillRect(x0 + 4, -W / 2 + 1.5, L - 8, 2); }
+    // arka kısım
+    c.fillStyle = cap; rr(c, x0 - 8, -W / 2 - (opts.capW || 0), 10, W + (opts.capW || 0) * 2, 2); c.fill(); c.stroke();
+    if (opts.clip) { c.fillStyle = opts.clip; c.fillRect(x0 + 2, -W / 2 - 4, 14, 3); c.strokeRect(x0 + 2, -W / 2 - 4, 14, 3); }
+    c.restore();
+  }
+  const GEAR_ART = {
+    kursun: c => penShape(c, '#f2c230', '#f0a0b0', '#f1d2a6', { lead: INK, stripe: 'rgba(255,255,255,0.4)' }),
+    tukenmez: c => penShape(c, '#e8eef6', '#2f6fd1', '#c9ced6', { round: true, lead: '#2f6fd1', tip: 8, clip: '#2f6fd1', len: 42 }),
+    fosforlu: c => penShape(c, '#b8f03a', '#7cc21a', '#e9ff7a', { w: 15, len: 34, tip: 8, capW: 1 }),
+    dolma: c => penShape(c, '#2a2d36', '#2a2d36', '#e8c35a', { round: true, tip: 12, clip: '#e8c35a', stripe: '#e8c35a' }),
+    altindolma: c => {
+      penShape(c, '#f2c230', '#d69a00', '#fff3b0', { round: true, tip: 12, clip: '#fff3b0', stripe: '#fff8d0' });
+      c.fillStyle = '#fff'; for (const [x, y] of [[-12, -14], [14, 10]]) { c.beginPath(); c.moveTo(x, y - 5); c.lineTo(x + 1.5, y - 1.5); c.lineTo(x + 5, y); c.lineTo(x + 1.5, y + 1.5); c.lineTo(x, y + 5); c.lineTo(x - 1.5, y + 1.5); c.lineTo(x - 5, y); c.lineTo(x - 1.5, y - 1.5); c.fill(); }
+    },
+    bant: c => {
+      c.save(); c.rotate(-0.5); c.lineWidth = 2; c.strokeStyle = INK;
+      c.fillStyle = '#efc79a'; rr(c, -24, -8, 48, 16, 8); c.fill(); c.stroke();
+      c.fillStyle = '#f7e2c6'; c.fillRect(-8, -6, 16, 12); c.strokeRect(-8, -6, 16, 12);
+      c.fillStyle = 'rgba(120,80,40,0.5)'; for (const x of [-18, -14, 14, 18]) for (const y of [-3, 3]) { c.beginPath(); c.arc(x, y, 1, 0, Math.PI * 2); c.fill(); }
+      c.restore();
+    },
+    murekkep: c => {
+      c.lineWidth = 2; c.strokeStyle = INK;
+      c.fillStyle = '#1d3d7a'; rr(c, -14, -8, 28, 28, 6); c.fill(); c.stroke();
+      c.fillStyle = '#2a2d36'; c.fillRect(-7, -18, 14, 10); c.strokeRect(-7, -18, 14, 10);
+      c.fillStyle = '#fbf8f1'; c.fillRect(-10, 0, 20, 11); c.strokeRect(-10, 0, 20, 11);
+      c.fillStyle = '#1d3d7a'; c.beginPath(); c.moveTo(0, 2); c.quadraticCurveTo(4, 7, 0, 9); c.quadraticCurveTo(-4, 7, 0, 2); c.fill();
+    },
+    ayakkabi: c => {
+      c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#2f6fd1';
+      c.beginPath(); c.moveTo(-20, 8); c.lineTo(-20, -10); c.quadraticCurveTo(-12, -14, -6, -8); c.lineTo(6, -2); c.quadraticCurveTo(22, 0, 22, 8); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#fbf8f1'; rr(c, -22, 6, 46, 7, 3); c.fill(); c.stroke();
+      c.strokeStyle = '#fbf8f1'; c.lineWidth = 1.6; for (const x of [-8, -3, 2]) { c.beginPath(); c.moveTo(x, -6 + (x + 8) * 0.25); c.lineTo(x + 4, -4 + (x + 8) * 0.25); c.stroke(); }
+      c.strokeStyle = 'rgba(255,255,255,0.8)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-26, -4); c.lineTo(-32, -4); c.moveTo(-26, 2); c.lineTo(-34, 2); c.stroke();
+    },
+    kalkan: c => {
+      c.lineWidth = 2.5; c.strokeStyle = INK;
+      c.beginPath(); c.moveTo(0, -22); c.lineTo(19, -15); c.quadraticCurveTo(19, 10, 0, 22); c.quadraticCurveTo(-19, 10, -19, -15); c.closePath();
+      c.fillStyle = '#f2a7b5'; c.fill(); c.stroke();
+      c.save(); c.clip(); c.fillStyle = '#3a6fd1'; c.fillRect(0, -24, 22, 48); c.restore();
+      c.beginPath(); c.moveTo(0, -22); c.lineTo(19, -15); c.quadraticCurveTo(19, 10, 0, 22); c.quadraticCurveTo(-19, 10, -19, -15); c.closePath(); c.stroke();
+      c.strokeStyle = 'rgba(255,255,255,0.6)'; c.beginPath(); c.moveTo(-12, -12); c.lineTo(-12, 4); c.stroke();
+    },
+    tiras: c => {
+      c.lineWidth = 2; c.strokeStyle = INK;
+      c.fillStyle = '#b7bec8'; rr(c, -16, -12, 32, 24, 4); c.fill(); c.stroke();
+      c.fillStyle = '#7d8590'; c.fillRect(-16, -12, 9, 24); c.strokeRect(-16, -12, 9, 24);
+      c.fillStyle = INK; c.beginPath(); c.arc(4, 0, 6, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#e8eef6'; c.beginPath(); c.moveTo(-4, -9); c.lineTo(14, -9); c.lineTo(14, -6); c.lineTo(-4, -6); c.fill();
+      c.fillStyle = '#c9a26a'; c.beginPath(); c.moveTo(-20, 16); c.quadraticCurveTo(-10, 10, -2, 18); c.quadraticCurveTo(-10, 22, -20, 16); c.fill(); c.stroke();
+    },
+    kartus: c => {
+      c.save(); c.rotate(-0.6); c.lineWidth = 2; c.strokeStyle = INK;
+      c.fillStyle = 'rgba(200,215,240,0.9)'; rr(c, -20, -7, 34, 14, 6); c.fill(); c.stroke();
+      c.fillStyle = '#1d3d7a'; rr(c, -18, -5, 24, 10, 4); c.fill();
+      c.fillStyle = '#2a2d36'; rr(c, 14, -5, 8, 10, 2); c.fill(); c.stroke();
+      c.restore();
+      c.fillStyle = '#0f7f8f'; c.font = `16px ${NUM_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('÷', 12, 14);
+    },
+    kalemlik: c => {
+      c.lineWidth = 2; c.strokeStyle = INK;
+      const pens = [['#d43a2f', -8, -0.25], ['#2f6fd1', 0, 0], ['#2f9a6a', 8, 0.25]];
+      for (const [col, x, a] of pens) { c.save(); c.translate(x, -4); c.rotate(a); c.fillStyle = col; c.fillRect(-2.5, -20, 5, 20); c.strokeRect(-2.5, -20, 5, 20); c.fillStyle = '#f1d2a6'; c.beginPath(); c.moveTo(-2.5, -20); c.lineTo(0, -26); c.lineTo(2.5, -20); c.fill(); c.restore(); }
+      c.fillStyle = '#f2c230'; c.beginPath(); c.moveTo(-15, -4); c.lineTo(15, -4); c.lineTo(12, 22); c.lineTo(-12, 22); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#fff3b0'; c.fillRect(-12, 2, 4, 14);
+      c.fillStyle = '#d69a00'; c.font = `14px ${NUM_FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText('★', 3, 10);
+    },
+    pusula: c => {
+      c.lineWidth = 2.5; c.strokeStyle = INK;
+      c.fillStyle = '#d69a00'; c.beginPath(); c.arc(0, 0, 21, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#fbf8f1'; c.beginPath(); c.arc(0, 0, 16, 0, Math.PI * 2); c.fill(); c.stroke();
+      c.fillStyle = '#d69a00'; c.fillRect(-3, -26, 6, 6); c.strokeRect(-3, -26, 6, 6);
+      c.lineWidth = 1; for (let k = 0; k < 8; k++) { const a = k * Math.PI / 4; c.beginPath(); c.moveTo(Math.cos(a) * 13, Math.sin(a) * 13); c.lineTo(Math.cos(a) * 16, Math.sin(a) * 16); c.stroke(); }
+      const t = typeof clock === 'number' ? Math.sin(clock * 2) * 0.3 : 0;
+      c.save(); c.rotate(0.5 + t);
+      c.fillStyle = '#d43a2f'; c.beginPath(); c.moveTo(0, -13); c.lineTo(4, 0); c.lineTo(-4, 0); c.fill();
+      c.fillStyle = '#5b6b8a'; c.beginPath(); c.moveTo(0, 13); c.lineTo(4, 0); c.lineTo(-4, 0); c.fill();
+      c.restore();
+      c.fillStyle = INK; c.beginPath(); c.arc(0, 0, 2, 0, Math.PI * 2); c.fill();
+    },
+  };
+  function drawGearArt(c, id, scale = 1) {
+    c.save(); c.scale(scale, scale);
+    (GEAR_ART[id] || (() => {}))(c);
+    c.restore();
+  }
+  // Kuşanma ekranındaki kartlar için aynı görselin küçük resmi
+  const artCache = {};
+  function gearArtURL(id) {
+    if (artCache[id]) return artCache[id];
+    const cv = document.createElement('canvas'); cv.width = cv.height = 112;
+    const c = cv.getContext('2d'); c.translate(56, 56); c.scale(2, 2);
+    drawGearArt(c, id);
+    return (artCache[id] = cv.toDataURL());
+  }
+
+  // Yerdeki eşya: nadirlik renginde parıltı + ışık sütunu, eşyanın kendi görseli ve adı
   function drawItems() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const it of S.items) {
-      const R = RARITY[it.def.r];
-      const bob = Math.sin(clock * 4 + it.x) * 4;
-      ctx.save(); ctx.translate(it.x, it.y + bob); ctx.rotate(Math.sin(clock * 2 + it.y) * 0.12);
-      ctx.fillStyle = R.color; ctx.globalAlpha = 0.25;
-      ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(clock * 6) * 3, 0, Math.PI * 2); ctx.fill();
+      const R = RARITY[it.def.r], col = R.color, tier = it.def.r;
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 4 + it.x * 0.1);
+      const bob = Math.sin(clock * 3 + it.x) * 3;
+      ctx.save(); ctx.translate(it.x, it.y);
+      // yerdeki parıltı
+      const gr = 44 + tier * 8 + pulse * 6;
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, gr);
+      g.addColorStop(0, col + 'cc'); g.addColorStop(0.45, col + '55'); g.addColorStop(1, col + '00');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 6, gr, gr * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+      // ışık sütunu: nadirlik arttıkça uzar
+      const bh = 50 + tier * 45, bw = 14 + tier * 3;
+      const bg2 = ctx.createLinearGradient(0, 0, 0, -bh);
+      bg2.addColorStop(0, col + '99'); bg2.addColorStop(1, col + '00');
+      ctx.globalAlpha = 0.55 + pulse * 0.35; ctx.fillStyle = bg2;
+      ctx.beginPath(); ctx.moveTo(-bw / 2, 4); ctx.lineTo(bw / 2, 4); ctx.lineTo(bw * 0.25, -bh); ctx.lineTo(-bw * 0.25, -bh); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      // parıltı kıvılcımları (epik ve efsanevi)
+      if (tier >= 2) for (let k = 0; k < 2 + tier; k++) {
+        const ph = (clock * 0.7 + k / (2 + tier)) % 1, a = k * 2.4;
+        ctx.globalAlpha = 1 - ph; ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * 20, 8 - ph * 60, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.globalAlpha = 1;
       if (it.sure) {
-        // kombo ödülü: dönen altın yıldız halkası
         ctx.save(); ctx.rotate(clock * 1.5);
         ctx.strokeStyle = '#d69a00'; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
-        ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         ctx.restore();
       }
-      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = it.sure ? '#d69a00' : R.color; ctx.lineWidth = it.sure ? 4 : 3;
-      ctx.fillRect(-17, -20, 34, 40); ctx.strokeRect(-17, -20, 34, 40);
-      ctx.font = `22px ${NUM_FONT}`; ctx.fillStyle = R.color;
-      ctx.fillText(it.def.icon, 0, 1);
-      if (it.sure) { ctx.font = `16px ${NUM_FONT}`; ctx.fillStyle = '#d69a00'; ctx.fillText('★', 14, -18); }
+      // gölge + eşyanın kendisi
+      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(0, 22, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(0, bob - 6); ctx.rotate(Math.sin(clock * 2 + it.y) * 0.1);
+      const sc = it.t < 0.35 ? easeOutBack(it.t / 0.35) : 1;
+      ctx.scale(sc, sc);
+      ctx.shadowColor = col; ctx.shadowBlur = 12 + pulse * 10;
+      drawGearArt(ctx, it.def.id);
+      ctx.restore();
+      // ad etiketi
+      ctx.font = `15px ${NUM_FONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = PAPER;
+      ctx.strokeText(it.def.name, 0, 38); ctx.fillStyle = col; ctx.fillText(it.def.name, 0, 38);
       ctx.restore();
     }
   }
