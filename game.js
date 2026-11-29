@@ -42,7 +42,11 @@
     { sym: '+', name: 'Toplama', limited: false },
     { sym: '÷', name: 'Bölme', limited: true },
   ];
-  const wPow = (i, lv) => (i < 2 ? lv : lv + 1) + (S && S.gm ? S.gm.pow[i] : 0);   // kalem bonusu dahil
+  // Silah gücü: seviye + kalemin nadirlik bonusu, uçlu kalemlerde ölçek (0.5 az, 0.7 çok)
+  const wPow = (i, lv) => {
+    const g = S && S.gm, base = (i < 2 ? lv : lv + 1) + (g ? g.pow[i] : 0);
+    return Math.max(i < 2 ? 1 : 2, Math.round(base * (g ? g.scale : 1)));
+  };
   const wLabel = (i, lv) => WEAPONS[i].sym + wPow(i, lv);
   const WEAPON_DESC = [
     'Pozitif sayıyı sıfıra yaklaştırır',
@@ -106,7 +110,7 @@
 
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, inv: {}, equip: { pen: null, items: [null, null, null] } });
+  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0 });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -195,7 +199,8 @@
       rulers: [], compasses: [], staplers: [], chains: [], chunks: {}, items: [], seen: {},
       cam: { x: 0, y: 0 },
       waveTime: 0, waveLeft: 0,
-      combo: { par: -1, n: 0, fade: 0 },   // tek/çift kombosu: par 0 = çift, 1 = tek
+      combo: { par: -1, n: 0, fade: 0 },
+      gm: null, inks: [], scuffs: [], putty: 0, shotN: 0, scuffD: 0,   // tek/çift kombosu: par 0 = çift, 1 = tek
       prime: 0,                            // üst üste öldürülen pozitif asal sayı sayısı
       buffs: { rapid: 0, shield: 0 },
       px: W / 2, py: P_MAX_Y - 60, pvx: 0, pvy: 0, walk: 0,
@@ -519,7 +524,7 @@
     if (!e.boss && !e.shard) {
       comboKill(e);
       primeKill(e);
-      if (Math.random() < ITEM_DROP_RATE) dropItem(e.x, e.y);   // standart eşya düşürme
+      if (Math.random() < dropRate()) dropItem(e.x, e.y);   // standart eşya düşürme
     }
     Snd.kill();
   }
@@ -582,6 +587,7 @@
   // Değeri sıfıra doğru `amt` kadar götürür (pergel çemberi). Zırhı ve üssü önce bozar.
   function nudge(e, amt) {
     if (e.dead || e.trap || e.write < 1) return;
+    if (e.paint) amt *= 2;
     if (e.armor > 0) { breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, 0); return; }
     const v = e.value, nv = Math.abs(v) <= amt ? 0 : v - Math.sign(v) * amt;
@@ -607,10 +613,13 @@
   }
 
   function hitEnemy(e, s) {
-    const i = s.op, p = s.pow;
+    const i = s.op, p = s.pow, g = S.gm;
     const dir = Math.atan2(s.vy, s.vx);
-    e.vx += Math.cos(dir) * KNOCKBACK; e.vy += Math.sin(dir) * KNOCKBACK;
-    splat(s.x, s.y, dir, 7);
+    e.vx += Math.cos(dir) * KNOCKBACK * g.kb; e.vy += Math.sin(dir) * KNOCKBACK * g.kb;
+    splat(s.x, s.y, dir, 7, s.color || INK);
+    // kalem etkileri
+    if (g.slow) { e.slowT = g.slow; }
+    if (g.ink) addInk(e.x, e.y, i < 2 ? p : wPow(0, S.wlv[0]));
     // sıfır tuzağı: + ya da − değerse uyanır ve düşmana dönüşür
     if (e.trap) {
       if (i === 2) { addLabel(s.x, s.y - 14, '0 ÷ ' + p + ' = 0', '#8a8580', 20); Snd.empty(); return; }
@@ -627,15 +636,21 @@
     if (e.armor > 0) { addLabel(s.x, s.y - 14, wLabel(i, S.wlv[i]), '#8a8580', 20); breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, dir); return; }
     const v = e.value;
+    // boyalı sayı 2× hasar alır; fırça kalem %10 ihtimalle 2× vurur
+    let mul = e.paint ? 2 : 1;
+    if (g.crit && Math.random() < g.crit / 100) { mul *= 2; addLabel(e.x, e.y - e.r - 26, 'SANAT! ×2', '#e0407a', 24); }
+    if (g.paint && s.color) { e.paint = s.color; }
     let nv, label;
     if (i < 2) {
-      nv = i === 0 ? v - p : v + p;
+      const step = p * mul;
+      nv = i === 0 ? v - step : v + step;
       // doğru yöne vuruş sıfırı geçmez: sıfırda durur
       if ((v > 0 && nv < 0) || (v < 0 && nv > 0)) nv = 0;
-      label = (i === 0 ? MINUS : '+') + p;
+      label = (i === 0 ? MINUS : '+') + step;
     } else {
       nv = Math.trunc(v / p);
-      label = '÷' + p;
+      if (mul > 1) nv = Math.trunc(nv / p);   // 2× hasar: iki kez böl
+      label = '÷' + p + (mul > 1 ? ' ×2' : '');
       // bossların ÷ zırhı: tek vuruşta başlangıç değerinin en fazla %12'si gider
       if (e.boss) {
         const cap = Math.max(1, Math.round(Math.abs(e.v0) * 0.12));
@@ -669,7 +684,13 @@
     if (S.iframes > 0 || S.mode !== 'play') return;
     const cx = S.px, cy = S.py - 20;
     if (S.buffs.shield > 0) { S.iframes = 0.5; addLabel(cx, cy - 60, 'kalkan!', '#2f6fd1', 22); Snd.mark(); return; }
-    if (S.gm && S.gm.armor) dmg = Math.max(1, Math.round(dmg * (1 - S.gm.armor / 100)));
+    if (S.gm) {
+      // hamur silgi her darbede şişer (×0.5 → ×1.5), 5. darbeden sonra eski boyuna döner
+      let ar = S.gm.armor;
+      if (S.gm.putty) { ar += S.gm.putty * (0.5 + 0.25 * S.putty); S.putty = (S.putty + 1) % 5; S.puttyPop = 1; }
+      ar = Math.min(60, ar);
+      if (ar) dmg = Math.max(1, Math.round(dmg * (1 - ar / 100)));
+    }
     S.hp = Math.max(0, S.hp - dmg);
     S.iframes = HIT_IFRAMES;
     S.hurt = 1; S.shake = 14;
@@ -715,10 +736,12 @@
     const ang = Math.atan2(aim.y - sh.y, aim.x - sh.x);
     S.aim = ang;
     const hx = sh.x + Math.cos(ang) * 50, hy = sh.y + Math.sin(ang) * 50;
+    const g = S.gm;
     S.shots.push({
       x: hx, y: hy, vx: Math.cos(ang) * SHOT_SPEED, vy: Math.sin(ang) * SHOT_SPEED,
       op: i, pow: wPow(i, S.wlv[i]), label: wLabel(i, S.wlv[i]),
       target: aim.target, age: 0, trail: [], spin: rand(-0.6, 0.6), dead: false,
+      style: g.pen, color: g.paint ? NEON[S.shotN++ % NEON.length] : (g.ink ? '#1d3d7a' : (g.pen === 'firca' ? ART[randi(0, ART.length - 1)] : null)),
     });
     S.recoil = 1;
     for (let k = 0; k < 4; k++) {
@@ -726,7 +749,27 @@
       addPart('dot', hx, hy, Math.cos(a) * sp, Math.sin(a) * sp, 0.2, RED, rand(1.5, 2.5));
     }
     Snd.shoot();
-    S.fireCD = FIRE_CD * (S.buffs.rapid > 0 ? 0.55 : 1) * fireMul();
+    S.fireCD = FIRE_CD * fireMul();
+  }
+
+  const NEON = ['#f5e400', '#ff3fa4', '#38e04a', '#ff8a00', '#21c7ff'];
+  const ART = ['#e0407a', '#2f6fd1', '#f2c230', '#2f9a6a', '#8e44d8'];
+
+  // Dolma kalemin mürekkep lekesi: içindeki sayılar her saniye kalemin hasarı kadar sıfıra yaklaşır
+  const INK_R = 44, INK_LIFE = 5;
+  function addInk(x, y, dmg) {
+    if (S.inks.length > 14) S.inks.shift();
+    S.inks.push({ x, y, dmg, t: 0, tick: 0, seed: Math.random() * 100 });
+  }
+  function updateInks(dt) {
+    for (const k of S.inks) {
+      k.t += dt; k.tick += dt;
+      if (k.tick >= 1) {
+        k.tick -= 1;
+        for (const e of S.enemies) if (!e.dead && !e.trap && Math.hypot(e.x - k.x, e.y - k.y) < INK_R + e.r * 0.4) nudge(e, k.dmg);
+      }
+    }
+    S.inks = S.inks.filter(k => k.t < INK_LIFE);
   }
 
   function findTarget(x, y) {
@@ -1113,119 +1156,122 @@
     S.spawnQueue = carry.concat(S.spawnQueue);
   }
 
-  // ---------- eşyalar ve kalemler ----------
+  // ---------- çanta: ayakkabı, silgi, kalem ----------
+  // 7 nadirlik; her eşya tipi her nadirlikte çıkabilir, nadirlik arttıkça etkisi güçlenir.
+  // Oranlar 25:20:15:10:5:3:1 oranının %100'e ölçeklenmiş hâli.
   const ITEM_DROP_RATE = 0.03;
-  // w: TEK BİR eşyanın ağırlığı. Aynı nadirlikteki her eşya ve kalem eşit şansla düşer;
-  // şans yalnızca nadirliğe göre azalır (eşya sayısından etkilenmez).
   const RARITY = [
-    { name: 'Sıradan', color: '#7d776f', w: 20 },
-    { name: 'Nadir', color: '#2f6fd1', w: 9 },
-    { name: 'Epik', color: '#8e44d8', w: 3 },
-    { name: 'Efsanevi', color: '#d69a00', w: 1 },
+    { name: 'Dandik', color: '#8b6d4b', w: 31.6, k: 0.6, price: 15 },
+    { name: 'Sıradan', color: '#7d776f', w: 25.3, k: 0.8, price: 30 },
+    { name: 'Sıradışı', color: '#2f9a6a', w: 19.0, k: 1.0, price: 60 },
+    { name: 'Nadir', color: '#2f6fd1', w: 12.7, k: 1.25, price: 120 },
+    { name: 'Epik', color: '#8e44d8', w: 6.3, k: 1.5, price: 250 },
+    { name: 'Efsanevi', color: '#e07b1a', w: 3.8, k: 1.8, price: 500 },
+    { name: 'Legendary', color: '#d4a20a', w: 1.3, k: 2.2, price: 1000 },
   ];
+  const SELL_RATE = 0.3;                       // satış fiyatı = alış fiyatının %30'u
+  const PEN_POW = [0, 0, 1, 1, 2, 3, 4];       // kalemin nadirliğe göre − ve + güç bonusu
+  const PEN_DIV = [0, 0, 0, 1, 1, 1, 2];       // ÷ bölen bonusu
+  const ERASER_W = 12;                         // beyaz silginin Sıradışı hasar azaltması (%)
   function upgradeWeapon(i) { if (S.wlv[i] < MAX_WLV) { S.wlv[i]++; return true; } return false; }
-
-  // ---------- envanter: düşen eşyalar kalıcı olarak buraya gelir, bölümden önce kuşanılır ----------
-  // 1 kalem yuvası + 3 eşya yuvası. Aynı eşyayı tekrar bulmak seviyesini artırır (en fazla 5).
-  const GEAR_MAX_LV = 5, ITEM_SLOTS = 3;
-  const lvK = lv => 1 + 0.5 * (lv - 1);                        // seviye çarpanı: 1, 1.5, 2, 2.5, 3
-  const lvI = (base, lv) => Math.round(base * lvK(lv));
-  const GEAR = [
-    // kalemler: silahları güçlendirir
-    { id: 'kursun', pen: true, r: 0, name: 'Kurşun kalem', icon: '✎', mods: lv => ({ pow: [lvI(1, lv), lvI(1, lv), 0] }) },
-    { id: 'tukenmez', pen: true, r: 1, name: 'Tükenmez kalem', icon: '✎', mods: lv => ({ pow: [lvI(1, lv), lvI(1, lv), 0], fire: 10 * lvK(lv) }) },
-    { id: 'fosforlu', pen: true, r: 1, name: 'Fosforlu kalem', icon: '÷', mods: lv => ({ pow: [0, 0, lvI(1, lv)], ammo: lvI(2, lv) }) },
-    { id: 'dolma', pen: true, r: 2, name: 'Dolma kalem', icon: '✒', mods: lv => ({ pow: [lvI(2, lv), lvI(2, lv), lvI(1, lv)] }) },
-    { id: 'altindolma', pen: true, r: 3, name: 'Altın dolma kalem', icon: '✒', mods: lv => ({ pow: [lvI(3, lv), lvI(3, lv), lvI(1, lv)], fire: 15 * lvK(lv) }) },
-    // eşyalar
-    { id: 'bant', r: 0, name: 'Yara bandı', icon: '+', mods: lv => ({ hp: lvI(15, lv) }) },
-    { id: 'murekkep', r: 0, name: 'Mürekkep şişesi', icon: 'xp', mods: lv => ({ xp: 10 * lvK(lv) }) },
-    { id: 'ayakkabi', r: 1, name: 'Hafif ayakkabı', icon: '»', mods: lv => ({ spd: 10 * lvK(lv) }) },
-    { id: 'kalkan', r: 1, name: 'Silgi kalkanı', icon: '▢', mods: lv => ({ armor: Math.min(40, 10 * lvK(lv)) }) },
-    { id: 'tiras', r: 2, name: 'Kalemtıraş', icon: '⟳', mods: lv => ({ fire: 15 * lvK(lv) }) },
-    { id: 'kartus', r: 2, name: 'Yedek kartuş', icon: '÷', mods: lv => ({ ammo: lvI(3, lv), regen: 30 * lvK(lv) }) },
-    { id: 'kalemlik', r: 3, name: 'Altın kalemlik', icon: '★', mods: lv => ({ startLv: lvI(2, lv) }) },
-    { id: 'pusula', r: 3, name: 'Pusula', icon: '◎', mods: lv => ({ hp: lvI(30, lv), armor: Math.min(40, 15 * lvK(lv)) }) },
+  const r1 = v => Math.round(v * 10) / 10;
+  // slot: shoe | eraser | pen. stats(q) nadirliğe göre etkiyi döndürür.
+  const ITEM_TYPES = [
+    { id: 'spor', slot: 'shoe', name: 'Spor ayakkabı', info: 'Hızlı koşturur', stats: q => ({ spd: r1(15 * RARITY[q].k) }) },
+    { id: 'kosele', slot: 'shoe', name: 'Kösele ayakkabı', info: 'Az hız, daha çok eşya düşer', stats: q => ({ spd: r1(6 * RARITY[q].k), drop: r1(1 * RARITY[q].k) }) },
+    { id: 'bot', slot: 'shoe', name: 'Bot', info: 'Çok az hız, hasar azaltır', stats: q => ({ spd: r1(3 * RARITY[q].k), armor: r1(5 * RARITY[q].k) }) },
+    { id: 'hamur', slot: 'eraser', name: 'Hamur silgi', info: 'Hasar aldıkça şişer, 5. darbede küçülür', stats: q => ({ putty: r1(ERASER_W * RARITY[q].k) }) },
+    { id: 'beyaz', slot: 'eraser', name: 'Beyaz silgi', info: 'Ortalama hasar azaltma', stats: q => ({ armor: r1(ERASER_W * RARITY[q].k) }) },
+    { id: 'kaucuk', slot: 'eraser', name: 'Kauçuk silgi', info: 'En iyi koruma, ama yavaşlatır', stats: q => ({ armor: r1(ERASER_W * 1.4 * RARITY[q].k), spd: -10 }) },
+    { id: 'kursun', slot: 'pen', name: 'Kurşun kalem', info: 'Normal saldırı, normal hız', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q] }) },
+    { id: 'uclu05', slot: 'pen', name: 'Uçlu kalem 0.5', info: 'Az hasar, çok hızlı atış, az itme', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], scale: 0.6, cd: 0.55, kb: 0.5 }) },
+    { id: 'uclu07', slot: 'pen', name: 'Uçlu kalem 0.7', info: 'Çok hasar, yavaş atış, biraz fazla itme', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], scale: 1.5, cd: 1.5, kb: 1.3 }) },
+    { id: 'tukenmez', slot: 'pen', name: 'Tükenmez kalem', info: 'Vurduğunu 3 sn yavaşlatır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], slow: 3 }) },
+    { id: 'dolma', slot: 'pen', name: 'Dolma kalem', info: 'Mürekkep atar, yere leke bırakır; lekedekiler her sn hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], ink: 1 }) },
+    { id: 'fosforlu', slot: 'pen', name: 'Fosforlu kalem', info: 'Renkli atış; boyadığı sayı 2× hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], paint: 1 }) },
+    { id: 'firca', slot: 'pen', name: 'Fırça uçlu kalem', info: 'Sanatsal vuruş; %10 ihtimalle 2× hasar', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], crit: 10 }) },
   ];
-  const GEAR_BY = Object.fromEntries(GEAR.map(g => [g.id, g]));
-  const pct = v => `%${Math.round(v)}`;
-  function modsText(m) {
-    const t = [];
-    if (m.pow && (m.pow[0] || m.pow[1])) t.push(`− + güç +${m.pow[0]}`);
-    if (m.pow && m.pow[2]) t.push(`÷ güç +${m.pow[2]}`);
-    if (m.hp) t.push(`+${m.hp} can`);
-    if (m.armor) t.push(`${pct(m.armor)} az hasar`);
-    if (m.fire) t.push(`${pct(m.fire)} hızlı atış`);
-    if (m.spd) t.push(`${pct(m.spd)} hızlı yürüme`);
-    if (m.xp) t.push(`${pct(m.xp)} XP`);
-    if (m.ammo) t.push(`÷ +${m.ammo} mermi`);
-    if (m.regen) t.push(`÷ ${pct(m.regen)} hızlı dolar`);
-    if (m.startLv) t.push(`silahlar +${m.startLv} seviye`);
+  const TYPE_BY = Object.fromEntries(ITEM_TYPES.map(t => [t.id, t]));
+  const SLOTS = [['shoe', 'Ayakkabı'], ['eraser', 'Silgi'], ['pen', 'Kalem']];
+  const itemName = it => `${RARITY[it.r].name} ${TYPE_BY[it.type].name}`;
+  const itemPrice = it => RARITY[it.r].price;
+  const sellPrice = it => Math.max(1, Math.round(itemPrice(it) * SELL_RATE));
+  function statsText(it) {
+    const st = TYPE_BY[it.type].stats(it.r), t = [];
+    if (st.spd) t.push(`${st.spd > 0 ? '+' : ''}%${st.spd} hız`);
+    if (st.drop) t.push(`+%${st.drop} eşya şansı`);
+    if (st.armor) t.push(`%${st.armor} az hasar`);
+    if (st.putty) t.push(`%${r1(st.putty * 0.5)} → %${r1(st.putty * 1.5)} az hasar`);
+    if (st.pow) t.push(`− + güç +${st.pow}`);
+    if (st.div) t.push(`÷ +${st.div}`);
     return t.join(' · ');
   }
-  const gearLv = id => (save.inv && save.inv[id]) || 0;
-  function equippedIds() { const e = save.equip || {}; return [e.pen, ...(e.items || [])].filter(id => id && gearLv(id) > 0); }
+  // Kayıt: save.bag = [{ uid, type, r }], save.equip = { shoe, eraser, pen } (uid)
+  const bagItem = uid => (save.bag || []).find(it => it.uid === uid);
+  function addToBag(type, r) {
+    const it = { uid: save.nextUid++, type, r };
+    save.bag.push(it);
+    return it;
+  }
+  const equipped = slot => bagItem(save.equip[slot]);
   // Kuşanılan eşyaların toplam etkisi
-  function totalMods() {
-    const m = { pow: [0, 0, 0], hp: 0, armor: 0, fire: 0, spd: 0, xp: 0, ammo: 0, regen: 0, startLv: 0 };
-    for (const id of equippedIds()) {
-      const g = GEAR_BY[id].mods(gearLv(id));
-      for (const k in g) { if (k === 'pow') g.pow.forEach((v, i) => { m.pow[i] += v; }); else m[k] += g[k]; }
+  function gearMods() {
+    const m = { pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, crit: 0, pen: 'kursun', eraser: null, shoe: null };
+    for (const [slot] of SLOTS) {
+      const it = equipped(slot);
+      if (!it) continue;
+      m[slot] = it.type;
+      const st = TYPE_BY[it.type].stats(it.r);
+      if (st.pow) { m.pow[0] += st.pow; m.pow[1] += st.pow; }
+      if (st.div) m.pow[2] += st.div;
+      for (const k of ['spd', 'drop', 'armor', 'putty', 'slow', 'ink', 'paint', 'crit']) if (st[k]) m[k] += st[k];
+      for (const k of ['scale', 'cd', 'kb']) if (st[k]) m[k] *= st[k];
     }
-    m.armor = Math.min(60, m.armor);
     return m;
   }
-  const xpMul = () => 1 + S.gm.xp / 100;
-  const moveMul = () => 1 + S.gm.spd / 100;
-  const fireMul = () => 1 / (1 + S.gm.fire / 100);
+  const moveMul = () => Math.max(0.5, 1 + S.gm.spd / 100);
+  const fireMul = () => S.gm.cd;
   // Bölüm başında kuşanılan eşyaları uygula
   function applyGear() {
-    const m = S.gm = totalMods();
-    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + m.hp;
-    S.ammoCap = AMMO_CAP + m.ammo; S.ammo[2] = S.ammoCap;
-    S.wlv = [1, 1, 1].map(v => Math.min(MAX_WLV, v + m.startLv));
+    S.gm = gearMods();
+    S.putty = 0;
   }
-  // Eski kayıttaki kalıcı eşyaları envantere taşı ve kuşan
+  // Eski kayıt: önceki eşya sistemleri paraya çevrilir, herkese bir Sıradan kurşun kalem verilir
   function migrateSave() {
-    save.inv = save.inv || {};
-    save.equip = save.equip || { pen: null, items: [null, null, null] };
-    if (save.perma) {
-      const map = { kapak: 'bant', murekkep: 'murekkep', kartus: 'kartus', ayakkabi: 'ayakkabi', uc: 'kursun', hizli: 'tiras', kalemlik: 'kalemlik' };
-      for (const k in save.perma) if (map[k] && save.perma[k] > 0) save.inv[map[k]] = Math.min(GEAR_MAX_LV, Math.max(gearLv(map[k]), save.perma[k]));
-      delete save.perma;
-      const own = GEAR.filter(g => gearLv(g.id) > 0).sort((a, b) => b.r - a.r || gearLv(b.id) - gearLv(a.id));
-      const pen = own.find(g => g.pen); if (pen) save.equip.pen = pen.id;
-      save.equip.items = own.filter(g => !g.pen).slice(0, ITEM_SLOTS).map(g => g.id);
-      while (save.equip.items.length < ITEM_SLOTS) save.equip.items.push(null);
-      writeSave();
+    let refund = 0;
+    const OLD_R = { kursun: 0, bant: 0, murekkep: 0, tukenmez: 1, fosforlu: 1, ayakkabi: 1, kalkan: 1, dolma: 2, tiras: 2, kartus: 2, altindolma: 3, kalemlik: 3, pusula: 3 };
+    if (save.perma) { for (const k in save.perma) refund += 25 * save.perma[k]; delete save.perma; }
+    if (save.inv && !Array.isArray(save.bag)) { for (const k in save.inv) refund += 25 * ((OLD_R[k] || 0) + 1) * save.inv[k]; delete save.inv; }
+    if (!Array.isArray(save.bag)) {
+      save.bag = []; save.nextUid = 1;
+      save.equip = { shoe: null, eraser: null, pen: null };
+      save.equip.pen = addToBag('kursun', 1).uid;
     }
+    save.equip = Object.assign({ shoe: null, eraser: null, pen: null }, save.equip);
+    delete save.equip.items;
+    if (refund) { save.money += refund; save.refund = refund; }
+    writeSave();
   }
   migrateSave();
 
-  // Yerden alınan eşya envantere girer (bu bölümde etkisi yok, sonraki bölümde kuşanılır)
-  function collectGear(def) {
-    const lv = gearLv(def.id);
-    let line;
-    if (lv >= GEAR_MAX_LV) { const m = 20 * (def.r + 1); save.money += m; line = `En üst seviyede · +${m} para`; }
-    else { save.inv[def.id] = lv + 1; line = lv ? `Seviye ${lv + 1}/${GEAR_MAX_LV}` : 'Envantere eklendi'; }
-    writeSave();
-    return line;
+  // Düşen eşya: tip eşit şansla, nadirlik tabloya göre
+  function rollRarity(rng = Math.random) {
+    let x = rng() * RARITY.reduce((a, r) => a + r.w, 0);
+    for (let i = 0; i < RARITY.length; i++) { x -= RARITY[i].w; if (x < 0) return i; }
+    return 0;
   }
   function dropGear(x, y, sure) {
-    const def = rollGear(), r = def.r;
-    S.items.push({ x, y, def, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
-    addPart('ring', x, y, 0, 0, sure ? 0.7 : 0.5, sure ? '#d69a00' : RARITY[r].color, 10, sure ? { grow: 90 } : undefined);
+    const type = ITEM_TYPES[randi(0, ITEM_TYPES.length - 1)].id, r = rollRarity();
+    S.items.push({ x, y, type, r, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
+    addPart('ring', x, y, 0, 0, 0.8, RARITY[r].color, 10, { grow: 60 + r * 15 });
+    if (sure) addPart('ring', x, y, 0, 0, 0.7, '#d69a00', 10, { grow: 90 });
+    for (let k = 0; k < 8 + r * 4; k++) { const a = rand(0, Math.PI * 2), sp = rand(80, 220); addPart('dot', x, y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.4, 0.8), RARITY[r].color, rand(2, 4)); }
     sure ? Snd.levelUp() : Snd.ammo();
   }
   const dropItem = (x, y) => dropGear(x, y, false);
   const dropPerma = (x, y) => dropGear(x, y, true);
+  const dropRate = () => ITEM_DROP_RATE + (S.gm ? S.gm.drop / 100 : 0);
 
-  // Her eşya kendi nadirliğinin ağırlığıyla çekilir
-  function rollGear() {
-    let x = Math.random() * GEAR.reduce((a, g) => a + RARITY[g.r].w, 0);
-    for (const g of GEAR) { x -= RARITY[g.r].w; if (x < 0) return g; }
-    return GEAR[0];
-  }
   function updateItems(dt) {
     const cx = S.px, cy = S.py + 20;
     for (const it of S.items) {
@@ -1233,12 +1279,12 @@
       const d = Math.hypot(it.x - cx, it.y - cy);
       if (d < 46) {
         it.dead = true;
-        const R = RARITY[it.def.r];
-        const line = collectGear(it.def);
+        const R = RARITY[it.r];
+        addToBag(it.type, it.r); writeSave();
         popup(S.px, S.py - 120, [
-          { text: `${R.name}${it.def.pen ? ' kalem' : ' eşya'}`, color: R.color, size: 20, font: UI_FONT },
-          { text: it.def.name, color: R.color, size: 30, font: NUM_FONT },
-          { text: line, color: INK, size: 20, font: UI_FONT },
+          { text: R.name, color: R.color, size: 22, font: NUM_FONT },
+          { text: TYPE_BY[it.type].name, color: R.color, size: 30, font: NUM_FONT },
+          { text: 'Çantaya eklendi', color: INK, size: 20, font: UI_FONT },
         ], 1.8);
         burst(it.x, it.y, it.sure ? 20 : 12, it.sure ? '#d69a00' : R.color);
         it.sure ? Snd.win() : Snd.levelUp();
@@ -1330,7 +1376,7 @@
     const p = S.pointer; S = newState(); S.pointer = p;
     setMode('stages');
     $('stTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı`;
-    const eq = equippedIds().map(id => GEAR_BY[id].name);
+    const eq = SLOTS.map(([sl]) => equipped(sl)).filter(Boolean).map(itemName);
     $('stPerma').textContent = eq.length ? `Kuşanılan: ${eq.join(' · ')}` : 'Kuşanılan eşya yok';
     const grid = $('stGrid');
     grid.innerHTML = '';
@@ -1345,66 +1391,129 @@
     }
     showOverlay('stages');
   }
-  // ---------- kuşanma ekranı ----------
-  let gearStage = null, gearSel = 'pen';
+  // ---------- çanta: kategorili, kuşan / sat ----------
+  let gearStage = null, gearTab = 'pen', shopBack = null, shopTimerId = 0;
+  const artImg = (type, r, cls = 'art') => `<img class="${cls}" src="${gearArtURL(type)}" alt="" style="filter:drop-shadow(0 0 5px ${RARITY[r].color})">`;
   function showGear(stage) {
-    gearStage = stage;
+    if (stage !== undefined) gearStage = stage;
     setMode('gear');
-    $('gearTitle').textContent = stage ? `Bölüm ${stage}: kuşan` : 'Eşyalar';
-    $('btnGearGo').style.display = stage ? '' : 'none';
-    $('btnGearGo').textContent = 'Başla';
-    $('btnGearBack').textContent = stage ? 'Bölümler' : 'Geri';
+    $('gearTitle').textContent = gearStage ? `Bölüm ${gearStage}: Çanta` : 'Çanta';
+    $('btnGearGo').style.display = gearStage ? '' : 'none';
+    $('btnGearBack').textContent = gearStage ? 'Bölümler' : 'Ana menü';
     renderGear();
     showOverlay('gear');
   }
-  function equipGear(id) {
-    const E = save.equip, g = GEAR_BY[id];
-    if (g.pen) E.pen = E.pen === id ? null : id;
-    else {
-      const at = E.items.indexOf(id);
-      if (at >= 0) E.items[at] = null;
-      else {
-        let slot = typeof gearSel === 'number' ? gearSel : E.items.indexOf(null);
-        if (slot < 0) slot = 0;
-        E.items[slot] = id;
-        const nx = E.items.indexOf(null); gearSel = nx >= 0 ? nx : slot;
-      }
-    }
+  function equipItem(uid) {
+    const it = bagItem(uid), slot = TYPE_BY[it.type].slot;
+    save.equip[slot] = save.equip[slot] === uid ? null : uid;
     writeSave(); Snd.select(); renderGear();
   }
+  function sellItem(uid) {
+    const it = bagItem(uid);
+    if (!it || Object.values(save.equip).includes(uid)) return;
+    save.money += sellPrice(it);
+    save.bag = save.bag.filter(x => x.uid !== uid);
+    writeSave(); Snd.ammo(); renderGear();
+  }
   function renderGear() {
-    const E = save.equip;
-    const card = (g, lv) => `<span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span class="nm">${g.name}</span>` +
-      `<span class="st">${'★'.repeat(lv)}${'☆'.repeat(GEAR_MAX_LV - lv)}</span><span class="ds">${modsText(g.mods(lv))}</span>`;
+    $('gearMoney').textContent = `${save.money} para`;
+    // kuşanılanlar
     const slots = $('gearSlots'); slots.innerHTML = '';
-    [['pen', E.pen, 'Kalem'], ...E.items.map((id, i) => [i, id, `Eşya ${i + 1}`])].forEach(([key, id, lbl]) => {
-      const b = document.createElement('button');
-      const g = id && GEAR_BY[id];
-      b.className = 'slot' + (g ? ' full' : '') + (gearSel === key ? ' sel' : '');
-      if (g) b.style.borderColor = RARITY[g.r].color;
-      b.innerHTML = g ? `<span class="lbl">${lbl}</span><span class="ic" style="color:${RARITY[g.r].color}">${g.icon}</span><span>${g.name}</span>` : `<span class="lbl">${lbl}</span><span class="ic">+</span><span>boş</span>`;
-      b.addEventListener('click', () => {
-        if (gearSel === key && g) { if (key === 'pen') E.pen = null; else E.items[key] = null; writeSave(); }
-        gearSel = key; Snd.select(); renderGear();
-      });
+    for (const [slot, lbl] of SLOTS) {
+      const it = equipped(slot), b = document.createElement('button');
+      b.className = 'slot' + (it ? ' full' : '') + (gearTab === slot ? ' sel' : '');
+      if (it) b.style.borderColor = RARITY[it.r].color;
+      b.innerHTML = it ? `<span class="lbl">${lbl}</span>${artImg(it.type, it.r)}<span class="rar" style="color:${RARITY[it.r].color}">${RARITY[it.r].name}</span><span>${TYPE_BY[it.type].name}</span>`
+        : `<span class="lbl">${lbl}</span><span class="ic" style="font-size:2em">+</span><span>${slot === 'pen' ? 'Kurşun kalem (temel)' : 'boş'}</span>`;
+      b.addEventListener('click', () => { gearTab = slot; Snd.select(); renderGear(); });
       slots.appendChild(b);
-    });
-    const m = totalMods();
-    $('gearStats').textContent = `Can ${PLAYER_MAX_HP + m.hp}` + (modsText(m) ? ` · ${modsText(m)}` : '');
-    const grid = $('gearGrid'); grid.innerHTML = '';
-    // seçili yuvaya uyan eşyalar önce, nadirden sıradana
-    const own = GEAR.filter(g => gearLv(g.id) > 0)
-      .sort((a, b) => ((gearSel === 'pen') === b.pen) - ((gearSel === 'pen') === a.pen) || b.r - a.r || gearLv(b.id) - gearLv(a.id));
-    if (!own.length) grid.innerHTML = '<p class="gear-empty">Henüz eşya yok. Sayıları sil, eşya düşür; kombolar kesin eşya verir!</p>';
-    for (const g of own) {
-      const b = document.createElement('button');
-      const on = E.pen === g.id || E.items.includes(g.id);
-      b.className = 'gcard' + (on ? ' on' : '');
-      b.style.borderColor = RARITY[g.r].color;
-      b.innerHTML = card(g, gearLv(g.id));
-      b.addEventListener('click', () => equipGear(g.id));
-      grid.appendChild(b);
     }
+    const m = gearMods(), st = [];
+    if (m.spd) st.push(`${m.spd > 0 ? '+' : ''}%${r1(m.spd)} hız`);
+    if (m.armor) st.push(`%${r1(m.armor)} az hasar`);
+    if (m.putty) st.push(`hamur %${r1(m.putty * 0.5)}–%${r1(m.putty * 1.5)}`);
+    if (m.drop) st.push(`+%${r1(m.drop)} eşya şansı`);
+    if (m.pow[0]) st.push(`− + güç +${m.pow[0]}`);
+    if (m.pow[2]) st.push(`÷ +${m.pow[2]}`);
+    $('gearStats').textContent = st.length ? st.join(' · ') : 'Kuşanılan eşyaların etkisi burada görünür';
+    // sekmeler
+    const tabs = $('gearTabs'); tabs.innerHTML = '';
+    for (const [slot, lbl] of SLOTS) {
+      const n = save.bag.filter(it => TYPE_BY[it.type].slot === slot).length;
+      const b = document.createElement('button');
+      b.className = gearTab === slot ? 'on' : '';
+      b.textContent = `${lbl} (${n})`;
+      b.addEventListener('click', () => { gearTab = slot; Snd.select(); renderGear(); });
+      tabs.appendChild(b);
+    }
+    // seçili kategorideki eşyalar: kuşanılan en üstte, sonra nadirden dandiğe
+    const grid = $('gearGrid'); grid.innerHTML = '';
+    const eqUid = save.equip[gearTab];
+    const list = save.bag.filter(it => TYPE_BY[it.type].slot === gearTab)
+      .sort((a, b) => (b.uid === eqUid) - (a.uid === eqUid) || b.r - a.r || a.type.localeCompare(b.type) || a.uid - b.uid);
+    if (!list.length) grid.innerHTML = `<p class="gear-empty">Bu kategoride eşyan yok. Sayıları sil, eşya düşür ya da Kantin'den al!</p>`;
+    for (const it of list) {
+      const on = it.uid === eqUid, R = RARITY[it.r], d = document.createElement('div');
+      d.className = 'gcard' + (on ? ' on' : '');
+      d.style.borderColor = R.color;
+      d.innerHTML = `${artImg(it.type, it.r)}<span class="rar" style="color:${R.color}">${R.name}</span><span class="nm">${TYPE_BY[it.type].name}</span>` +
+        `<span class="ds">${statsText(it)}</span><span class="in">${TYPE_BY[it.type].info}</span>` +
+        `<span class="acts"><button class="eq">${on ? 'Çıkar' : 'Kuşan'}</button><button ${on ? 'disabled' : ''}>Sat +${sellPrice(it)}</button></span>`;
+      const [bEq, bSell] = d.querySelectorAll('button');
+      bEq.addEventListener('click', () => equipItem(it.uid));
+      bSell.addEventListener('click', () => sellItem(it.uid));
+      grid.appendChild(d);
+    }
+  }
+
+  // ---------- kantin: gerçek saate göre her 10 dakikada bir 1 ayakkabı, 1 silgi, 1 kalem ----------
+  const SHOP_PERIOD = 10 * 60 * 1000;
+  function seeded(seed) {   // mulberry32
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+  function shopStock() {
+    const slot = Math.floor(Date.now() / SHOP_PERIOD), rng = seeded(slot * 2654435761);
+    if (!save.shop || save.shop.slot !== slot) { save.shop = { slot, bought: [false, false, false] }; writeSave(); }
+    return SLOTS.map(([cat]) => {
+      const types = ITEM_TYPES.filter(t => t.slot === cat);
+      const type = types[Math.floor(rng() * types.length)].id;
+      return { type, r: rollRarity(rng) };
+    });
+  }
+  function showShop(back) {
+    shopBack = back || shopBack || toMenu;
+    setMode('shop');
+    renderShop();
+    showOverlay('shop');
+    clearInterval(shopTimerId);
+    shopTimerId = setInterval(() => { if (S.mode !== 'shop') { clearInterval(shopTimerId); return; } renderShopTimer(); }, 1000);
+  }
+  function renderShopTimer() {
+    const left = SHOP_PERIOD - (Date.now() % SHOP_PERIOD);
+    if (save.shop && save.shop.slot !== Math.floor(Date.now() / SHOP_PERIOD)) { renderShop(); return; }
+    const mm = Math.floor(left / 60000), ss = Math.floor(left / 1000) % 60;
+    $('shopTimer').textContent = `Vitrin ${mm}:${String(ss).padStart(2, '0')} sonra yenilenir`;
+  }
+  function renderShop() {
+    const stock = shopStock();
+    $('shopMoney').textContent = `${save.money} para`;
+    renderShopTimer();
+    const row = $('shopRow'); row.innerHTML = '';
+    stock.forEach((it, i) => {
+      const R = RARITY[it.r], price = itemPrice(it), sold = save.shop.bought[i], d = document.createElement('div');
+      d.className = 'gcard'; d.style.borderColor = R.color;
+      d.innerHTML = `${artImg(it.type, it.r)}<span><span class="cat">${SLOTS[i][1]}</span><br><span class="rar" style="color:${R.color}">${R.name}</span> <span class="nm">${TYPE_BY[it.type].name}</span></span>` +
+        `<button class="buy" ${sold || save.money < price ? 'disabled' : ''}>${sold ? 'Satıldı' : `${price} para`}</button>` +
+        `<span class="ds" style="grid-column:2 / -1">${statsText(it)}</span><span class="in">${TYPE_BY[it.type].info}</span>`;
+      d.querySelector('button').addEventListener('click', () => {
+        if (save.shop.bought[i] || save.money < price) return;
+        save.money -= price; save.shop.bought[i] = true;
+        addToBag(it.type, it.r); writeSave();
+        Snd.levelUp(); renderShop();
+      });
+      row.appendChild(d);
+    });
   }
 
   function pauseGame() { if (S.mode !== 'play') return; setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
@@ -1412,6 +1521,7 @@
   function toMenu() {
     const p = S.pointer; S = newState(); S.pointer = p; setMode('menu');
     $('menuTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı · ${save.cleared.length}/${STAGES} bölüm`;
+    if (save.refund) { $('menuTotals').textContent += ` · Eski eşyaların ${save.refund} paraya çevrildi`; delete save.refund; writeSave(); }
     showOverlay('menu');
   }
   function gameOver() {
@@ -1449,7 +1559,7 @@
     // ÷ mermileri kendiliğinden dolar
     for (let i = 2; i < NW; i++) {
       if (S.ammo[i] < S.ammoCap) {
-        S.ammoT[i] += dt * (1 + (S.gm ? S.gm.regen : 0) / 100);
+        S.ammoT[i] += dt;
         if (S.ammoT[i] >= AMMO_REGEN) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
       } else S.ammoT[i] = 0;
     }
@@ -1499,6 +1609,7 @@
     if (S.mode !== 'play') return;
     updateCompass(dt);
     updateStaplers(dt);
+    updateInks(dt);
     updateBullets(dt);
     updateOrbs(dt);
     updateItems(dt);
@@ -1530,6 +1641,19 @@
     S.py = foot.y - FOOT_DY;
     updateCamera(dt);
     genChunks();
+    // kauçuk silgi yere sürtünür, arkasında yıpranmış kağıt izi bırakır
+    if (S.gm && S.gm.eraser === 'kaucuk') {
+      const sp = Math.hypot(S.pvx, S.pvy);
+      S.scuffD += sp * dt;
+      if (S.scuffD > 12 && sp > 20) {
+        S.scuffD = 0;
+        const a = Math.atan2(S.pvy, S.pvx);
+        S.scuffs.push({ x: S.px - Math.cos(a) * 26, y: S.py + FOOT_DY - Math.sin(a) * 10, a, t: 0, seed: Math.random() * 50 });
+        if (S.scuffs.length > 160) S.scuffs.shift();
+      }
+    }
+    for (const sc of S.scuffs) sc.t += dt;
+    S.scuffs = S.scuffs.filter(sc => sc.t < 7);
     S.walk += Math.hypot(S.pvx, S.pvy) * dt * 0.06;
   }
 
@@ -1612,7 +1736,8 @@
       const dx = cx - e.x, dy = cy - e.y, d = Math.hypot(dx, dy) || 1;
       e.wob += dt * 2.2;
       const nx = -dy / d, ny = dx / d, w = Math.sin(e.wob) * 0.45;
-      const spd = e.spd * (e.chain ? 0.5 : 1);
+      if (e.slowT > 0) e.slowT -= dt;
+      const spd = e.spd * (e.chain ? 0.5 : 1) * (e.slowT > 0 ? 0.5 : 1);
       let tx = (dx / d + nx * w) * spd, ty = (dy / d + ny * w) * spd;
       if (e.trap) { tx = Math.cos(e.wob * 0.4 + e.id) * e.spd; ty = Math.sin(e.wob * 0.3 + e.id * 2) * e.spd; }
       else if (e.heal && d < 230) { tx = (-dx / d * 0.6 + nx * w) * e.spd; ty = (-dy / d * 0.6 + ny * w) * e.spd; }   // şifacı arkada kalır
@@ -1659,7 +1784,7 @@
         o.vx *= Math.pow(0.15, dt); o.vy *= Math.pow(0.15, dt);
       } else { o.vx *= Math.pow(0.02, dt); o.vy *= Math.pow(0.02, dt); }
       o.x += o.vx * dt; o.y += o.vy * dt;
-      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val * xpMul()); if (S.mode !== 'play') break; }
+      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val); if (S.mode !== 'play') break; }
     }
     S.orbs = S.orbs.filter(o => !o.dead);
   }
@@ -1745,6 +1870,8 @@
       }
       ctx.scale(sc, sc);
       const stained = e.coffee > 0;
+      if (e.paint) { ctx.fillStyle = hexA(e.paint, 0.45); ctx.beginPath(); ctx.ellipse(0, 2, e.r * 0.95, e.r * 0.62, -0.15, 0, Math.PI * 2); ctx.fill(); }
+      if (e.slowT > 0) { ctx.strokeStyle = 'rgba(47,111,209,0.6)'; ctx.lineWidth = 2; for (let k = 0; k < 3; k++) { const a = clock * 2 + k * 2.1; ctx.beginPath(); ctx.arc(Math.cos(a) * e.r * 0.8, Math.sin(a) * e.r * 0.5 + 14, 3, 0, Math.PI * 2); ctx.stroke(); } }
       if (e.change > 0 && !stained) {
         const k = 1 - e.change;
         drawText(fmt(e.prev), k * 18, -k * 34, 46 * (1 - k * 0.4), '#8a8580', NUM_FONT, e.id + boil, e.change * 0.55);
@@ -1994,30 +2121,199 @@
       ctx.restore();
     };
     for (const e of S.enemies) if (!e.dead && !e.trap && !onScreen(e)) arrow(e.x, e.y, e.boss ? '#e0407a' : (e.rage ? RED : 'rgba(31,29,27,0.55)'), e.boss ? 14 : 7);
-    for (const it of S.items) if (!onScreen(it)) arrow(it.x, it.y, RARITY[it.def.r].color, 11);
+    for (const it of S.items) if (!onScreen(it)) arrow(it.x, it.y, RARITY[it.r].color, 11);
   }
 
+  // ---------- eşya görselleri: her kalem ve eşya el çizimi; ±24 birimlik alana çizilir ----------
+  function rr(c, x, y, w, h, r) {
+    c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r);
+    c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath();
+  }
+  // Çapraz duran kalem gövdesi: gövde rengi, uç rengi ve arka kısım
+  function penShape(c, body, cap, nib, opts = {}) {
+    c.save(); c.rotate(-Math.PI / 4);
+    c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+    const L = opts.len || 40, W = opts.w || 9, x0 = -L / 2;
+    // uç
+    c.fillStyle = nib; c.beginPath(); c.moveTo(L / 2 - 2, -W / 2); c.lineTo(L / 2 + (opts.tip || 10), 0); c.lineTo(L / 2 - 2, W / 2); c.closePath(); c.fill(); c.stroke();
+    if (opts.lead) { c.fillStyle = opts.lead; c.beginPath(); c.moveTo(L / 2 + (opts.tip || 10) - 4, -1.6); c.lineTo(L / 2 + (opts.tip || 10), 0); c.lineTo(L / 2 + (opts.tip || 10) - 4, 1.6); c.fill(); }
+    // gövde
+    c.fillStyle = body; rr(c, x0, -W / 2, L, W, opts.round ? W / 2 : 2); c.fill(); c.stroke();
+    if (opts.stripe) { c.fillStyle = opts.stripe; c.fillRect(x0 + 4, -W / 2 + 1.5, L - 8, 2); }
+    // arka kısım
+    c.fillStyle = cap; rr(c, x0 - 8, -W / 2 - (opts.capW || 0), 10, W + (opts.capW || 0) * 2, 2); c.fill(); c.stroke();
+    if (opts.clip) { c.fillStyle = opts.clip; c.fillRect(x0 + 2, -W / 2 - 4, 14, 3); c.strokeRect(x0 + 2, -W / 2 - 4, 14, 3); }
+    c.restore();
+  }
+  // Hamur silgi: gri, yoğrulmuş, düzensiz bir topak
+  function drawPutty(c, sc = 1) {
+    c.save(); c.scale(sc, sc);
+    c.lineWidth = 2 / sc * 0.5 + 1.5; c.strokeStyle = INK; c.lineJoin = 'round';
+    c.fillStyle = '#8e9096';
+    c.beginPath();
+    c.moveTo(-22, 4); c.bezierCurveTo(-26, -10, -10, -18, 0, -13); c.bezierCurveTo(8, -22, 26, -14, 22, -2);
+    c.bezierCurveTo(28, 8, 18, 20, 6, 15); c.bezierCurveTo(-2, 22, -20, 20, -22, 4); c.closePath(); c.fill(); c.stroke();
+    // kıvrımlar ve parlak yerler
+    c.strokeStyle = 'rgba(60,62,68,0.6)'; c.lineWidth = 1.5;
+    c.beginPath(); c.moveTo(-12, -4); c.quadraticCurveTo(-2, 2, 8, -6); c.moveTo(-6, 9); c.quadraticCurveTo(4, 4, 14, 8); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.ellipse(-8, -9, 6, 3, -0.3, 0, Math.PI * 2); c.ellipse(12, -10, 3, 2, 0.2, 0, Math.PI * 2); c.fill();
+    c.restore();
+  }
+  // Kauçuk silgi: yeşil, kenarında krem şerit, köşeleri yuvarlak (marka yazısı yok)
+  function drawRubber(c, sc = 1) {
+    c.save(); c.scale(sc, sc); c.rotate(-0.35);
+    c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+    c.fillStyle = '#2f8f6a'; rr(c, -26, -4, 52, 14, 4); c.fill(); c.stroke();          // yan yüz
+    c.fillStyle = '#efe6c0'; c.fillRect(-25, 1, 50, 3);                                 // krem şerit
+    c.fillStyle = '#3fae82'; rr(c, -24, -14, 50, 12, 4); c.fill(); c.stroke();         // üst yüz
+    c.strokeStyle = 'rgba(20,40,30,0.7)'; c.lineWidth = 1.2; c.strokeRect(-19, -12, 6, 7);
+    c.beginPath(); c.moveTo(-17, -6); c.lineTo(-16, -11); c.lineTo(-15, -6); c.stroke();
+    c.fillStyle = 'rgba(20,40,30,0.55)'; c.fillRect(-8, -10, 20, 2); c.fillRect(-8, -6.5, 14, 2);
+    c.restore();
+  }
+  // Uçlu kalem (tombul, lastik tutamaklı); slim = 0.5 için ince ve gri
+  function drawMech(c, slim) {
+    c.save(); c.rotate(-Math.PI / 4);
+    c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+    const W = slim ? 7 : 11, body = slim ? '#6b7f99' : '#26282e';
+    // metal koni + uç
+    c.fillStyle = '#c9ced6'; c.beginPath(); c.moveTo(14, -W / 2); c.lineTo(24, -1.5); c.lineTo(24, 1.5); c.lineTo(14, W / 2); c.closePath(); c.fill(); c.stroke();
+    c.strokeStyle = INK; c.lineWidth = 1.2; c.beginPath(); c.moveTo(24, 0); c.lineTo(29, 0); c.stroke();
+    c.lineWidth = 2;
+    // lastik tutamak
+    c.fillStyle = slim ? '#9aa1ab' : '#141518'; rr(c, -2, -W / 2 - 1, 17, W + 2, 3); c.fill(); c.stroke();
+    c.strokeStyle = slim ? 'rgba(40,40,40,0.5)' : 'rgba(255,255,255,0.25)'; c.lineWidth = 1;
+    for (let x = 1; x < 14; x += 3) { c.beginPath(); c.moveTo(x, -W / 2 + 1); c.lineTo(x, W / 2 - 1); c.stroke(); }
+    c.lineWidth = 2; c.strokeStyle = INK;
+    // gövde
+    c.fillStyle = body; rr(c, -24, -W / 2, 23, W, 2); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,0.25)'; c.fillRect(-22, -W / 2 + 1.5, 19, 1.5);
+    c.fillStyle = '#d4a20a'; c.fillRect(-17, -1, 9, 1.4);                              // altın yazı izi
+    // klips
+    c.strokeStyle = INK; c.fillStyle = body; c.beginPath(); c.moveTo(-26, -W / 2); c.lineTo(-26, -W / 2 - 5); c.lineTo(-8, -W / 2 - 3); c.stroke();
+    // basma düğmesi + silgi
+    c.fillStyle = body; rr(c, -31, -W / 2 + 1, 7, W - 2, 2); c.fill(); c.stroke();
+    c.fillStyle = '#f4f1ec'; rr(c, -36, -W / 2 + 2, 5, W - 4, 1.5); c.fill(); c.stroke();
+    c.restore();
+  }
+  const GEAR_ART = {
+    // ayakkabılar
+    spor: c => {
+      c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#2f6fd1';
+      c.beginPath(); c.moveTo(-20, 8); c.lineTo(-20, -10); c.quadraticCurveTo(-12, -14, -6, -8); c.lineTo(6, -2); c.quadraticCurveTo(22, 0, 22, 8); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#fbf8f1'; rr(c, -22, 6, 46, 7, 3); c.fill(); c.stroke();
+      c.strokeStyle = '#fbf8f1'; c.lineWidth = 1.6; for (const x of [-8, -3, 2]) { c.beginPath(); c.moveTo(x, -6 + (x + 8) * 0.25); c.lineTo(x + 4, -4 + (x + 8) * 0.25); c.stroke(); }
+      c.strokeStyle = 'rgba(80,80,80,0.6)'; c.lineWidth = 2; c.beginPath(); c.moveTo(-26, -4); c.lineTo(-32, -4); c.moveTo(-26, 2); c.lineTo(-34, 2); c.stroke();
+    },
+    kosele: c => {
+      c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#7a4a24';
+      c.beginPath(); c.moveTo(-22, 6); c.lineTo(-21, -6); c.quadraticCurveTo(-14, -11, -6, -6); c.quadraticCurveTo(4, -2, 14, -1); c.quadraticCurveTo(24, 1, 23, 7); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#3b2412'; c.fillRect(-22, 6, 46, 4); c.strokeRect(-22, 6, 46, 4); c.fillRect(-21, 6, 9, 7); c.strokeRect(-21, 6, 9, 7);
+      c.strokeStyle = '#f1d2a6'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-6, -6); c.lineTo(2, -3); c.moveTo(-5, -3); c.lineTo(3, 0); c.stroke();
+      c.fillStyle = 'rgba(255,255,255,0.35)'; c.beginPath(); c.ellipse(14, 1, 5, 1.8, 0.1, 0, Math.PI * 2); c.fill();
+    },
+    bot: c => {
+      c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#5b4a2e';
+      c.beginPath(); c.moveTo(-16, 8); c.lineTo(-16, -20); c.lineTo(0, -20); c.lineTo(1, -4); c.quadraticCurveTo(20, -2, 21, 8); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#2a2418'; rr(c, -18, 7, 41, 8, 2); c.fill(); c.stroke();
+      c.strokeStyle = '#2a2418'; c.lineWidth = 1.2; for (let y = 10; y < 22; y += 3) { c.beginPath(); c.moveTo(-16, y - 14); c.lineTo(14, y - 14); c.stroke(); }
+      c.strokeStyle = '#e8c35a'; c.lineWidth = 1.5; for (const y of [-16, -11, -6]) { c.beginPath(); c.moveTo(-3, y); c.lineTo(3, y + 3); c.moveTo(3, y); c.lineTo(-3, y + 3); c.stroke(); }
+    },
+    // silgiler
+    hamur: c => drawPutty(c),
+    beyaz: c => {
+      c.save(); c.rotate(-0.35); c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#e9e6df'; rr(c, -24, -4, 48, 13, 3); c.fill(); c.stroke();
+      c.fillStyle = '#fbfaf7'; rr(c, -22, -13, 46, 11, 3); c.fill(); c.stroke();
+      // kağıt kılıf
+      c.fillStyle = '#2f6fd1'; c.fillRect(-4, -14, 22, 24); c.strokeRect(-4, -14, 22, 24);
+      c.fillStyle = '#fbf8f1'; c.fillRect(0, -9, 14, 3); c.fillStyle = 'rgba(255,255,255,0.5)'; c.fillRect(0, -3, 10, 2);
+      c.restore();
+    },
+    kaucuk: c => drawRubber(c),
+    // kalemler
+    kursun: c => penShape(c, '#f2c230', '#f0a0b0', '#f1d2a6', { lead: INK, stripe: 'rgba(255,255,255,0.4)' }),
+    uclu05: c => drawMech(c, true),
+    uclu07: c => drawMech(c, false),
+    tukenmez: c => penShape(c, '#e8eef6', '#2f6fd1', '#c9ced6', { round: true, lead: '#2f6fd1', tip: 8, clip: '#2f6fd1', len: 42 }),
+    dolma: c => {
+      penShape(c, '#2a2d36', '#2a2d36', '#e8c35a', { round: true, tip: 12, clip: '#e8c35a', stripe: '#e8c35a' });
+      c.fillStyle = '#1d3d7a'; c.beginPath(); c.arc(20, 19, 4, 0, Math.PI * 2); c.arc(25, 23, 2, 0, Math.PI * 2); c.fill();
+    },
+    fosforlu: c => penShape(c, '#b8f03a', '#7cc21a', '#e9ff7a', { w: 15, len: 34, tip: 8, capW: 1 }),
+    firca: c => {
+      c.save(); c.rotate(-Math.PI / 4); c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+      c.fillStyle = '#1f1d1b'; c.beginPath(); c.moveTo(12, -4); c.quadraticCurveTo(24, -3, 30, 0); c.quadraticCurveTo(24, 3, 12, 4); c.closePath(); c.fill(); c.stroke();
+      c.fillStyle = '#c9ced6'; c.fillRect(6, -5, 7, 10); c.strokeRect(6, -5, 7, 10);
+      const g = c.createLinearGradient(-26, 0, 6, 0); g.addColorStop(0, '#e0407a'); g.addColorStop(0.5, '#f2c230'); g.addColorStop(1, '#2f6fd1');
+      c.fillStyle = g; rr(c, -26, -5, 32, 10, 4); c.fill(); c.stroke();
+      c.restore();
+      for (const [x, y, r, col] of [[22, -18, 3.5, '#e0407a'], [27, -11, 2, '#2f6fd1'], [16, -24, 2, '#f2c230']]) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
+    },
+  };
+  function drawGearArt(c, id, scale = 1) {
+    c.save(); c.scale(scale, scale);
+    (GEAR_ART[id] || (() => {}))(c);
+    c.restore();
+  }
+  // Kuşanma ekranındaki kartlar için aynı görselin küçük resmi
+  const artCache = {};
+  function gearArtURL(id) {
+    if (artCache[id]) return artCache[id];
+    const cv = document.createElement('canvas'); cv.width = cv.height = 112;
+    const c = cv.getContext('2d'); c.translate(56, 56); c.scale(2, 2);
+    drawGearArt(c, id);
+    return (artCache[id] = cv.toDataURL());
+  }
+
+  // Yerdeki eşya: nadirlik renginde parıltı + ışık sütunu, eşyanın kendi görseli ve adı
   function drawItems() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (const it of S.items) {
-      const R = RARITY[it.def.r];
-      const bob = Math.sin(clock * 4 + it.x) * 4;
-      ctx.save(); ctx.translate(it.x, it.y + bob); ctx.rotate(Math.sin(clock * 2 + it.y) * 0.12);
-      ctx.fillStyle = R.color; ctx.globalAlpha = 0.25;
-      ctx.beginPath(); ctx.arc(0, 0, 26 + Math.sin(clock * 6) * 3, 0, Math.PI * 2); ctx.fill();
+      const R = RARITY[it.r], col = R.color, tier = Math.max(0, it.r - 1);
+      const pulse = 0.5 + 0.5 * Math.sin(clock * 4 + it.x * 0.1);
+      const bob = Math.sin(clock * 3 + it.x) * 3;
+      ctx.save(); ctx.translate(it.x, it.y);
+      // yerdeki parıltı
+      const gr = 44 + tier * 8 + pulse * 6;
+      const g = ctx.createRadialGradient(0, 0, 4, 0, 0, gr);
+      g.addColorStop(0, col + 'cc'); g.addColorStop(0.45, col + '55'); g.addColorStop(1, col + '00');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(0, 6, gr, gr * 0.75, 0, 0, Math.PI * 2); ctx.fill();
+      // ışık sütunu: nadirlik arttıkça uzar
+      const bh = 50 + tier * 45, bw = 14 + tier * 3;
+      const bg2 = ctx.createLinearGradient(0, 0, 0, -bh);
+      bg2.addColorStop(0, col + '99'); bg2.addColorStop(1, col + '00');
+      ctx.globalAlpha = 0.55 + pulse * 0.35; ctx.fillStyle = bg2;
+      ctx.beginPath(); ctx.moveTo(-bw / 2, 4); ctx.lineTo(bw / 2, 4); ctx.lineTo(bw * 0.25, -bh); ctx.lineTo(-bw * 0.25, -bh); ctx.closePath(); ctx.fill();
+      ctx.globalAlpha = 1;
+      // parıltı kıvılcımları (epik ve efsanevi)
+      if (tier >= 2) for (let k = 0; k < 2 + tier; k++) {
+        const ph = (clock * 0.7 + k / (2 + tier)) % 1, a = k * 2.4;
+        ctx.globalAlpha = 1 - ph; ctx.fillStyle = col;
+        ctx.beginPath(); ctx.arc(Math.cos(a) * 20, 8 - ph * 60, 2.2, 0, Math.PI * 2); ctx.fill();
+      }
       ctx.globalAlpha = 1;
       if (it.sure) {
-        // kombo ödülü: dönen altın yıldız halkası
         ctx.save(); ctx.rotate(clock * 1.5);
         ctx.strokeStyle = '#d69a00'; ctx.lineWidth = 3; ctx.setLineDash([6, 5]);
-        ctx.beginPath(); ctx.arc(0, 0, 32, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.beginPath(); ctx.arc(0, 0, 34, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
         ctx.restore();
       }
-      ctx.fillStyle = '#fbf8f1'; ctx.strokeStyle = it.sure ? '#d69a00' : R.color; ctx.lineWidth = it.sure ? 4 : 3;
-      ctx.fillRect(-17, -20, 34, 40); ctx.strokeRect(-17, -20, 34, 40);
-      ctx.font = `22px ${NUM_FONT}`; ctx.fillStyle = R.color;
-      ctx.fillText(it.def.icon, 0, 1);
-      if (it.sure) { ctx.font = `16px ${NUM_FONT}`; ctx.fillStyle = '#d69a00'; ctx.fillText('★', 14, -18); }
+      // gölge + eşyanın kendisi
+      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(0, 22, 18, 5, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.save(); ctx.translate(0, bob - 6); ctx.rotate(Math.sin(clock * 2 + it.y) * 0.1);
+      const sc = it.t < 0.35 ? easeOutBack(it.t / 0.35) : 1;
+      ctx.scale(sc, sc);
+      ctx.shadowColor = col; ctx.shadowBlur = 12 + pulse * 10;
+      drawGearArt(ctx, it.type);
+      ctx.restore();
+      // ad etiketi
+      ctx.font = `15px ${NUM_FONT}`; ctx.lineJoin = 'round'; ctx.lineWidth = 4; ctx.strokeStyle = PAPER;
+      ctx.strokeText(TYPE_BY[it.type].name, 0, 38); ctx.fillStyle = col; ctx.fillText(TYPE_BY[it.type].name, 0, 38);
+      ctx.font = `12px ${UI_FONT}`; ctx.strokeText(R.name, 0, 52); ctx.fillText(R.name, 0, 52);
       ctx.restore();
     }
   }
@@ -2224,29 +2520,94 @@
     }
   }
 
+  const hexA = (hex, a) => hex + Math.round(clamp(a, 0, 1) * 255).toString(16).padStart(2, '0');
   function drawShots() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     ctx.lineCap = 'round'; ctx.lineJoin = 'round';
     for (const s of S.shots) {
-      const t = s.trail;
+      const t = s.trail, col = s.color || RED;
+      const wide = s.style === 'fosforlu' ? 2.2 : s.style === 'firca' ? 1.6 : s.style === 'uclu05' ? 0.6 : s.style === 'uclu07' ? 1.3 : 1;
       if (t.length >= 4) {
         for (let i = 2; i < t.length; i += 2) {
           const k = i / t.length;
-          ctx.strokeStyle = `rgba(212,58,47,${0.28 * k})`;
-          ctx.lineWidth = 3 + 9 * k;
+          ctx.strokeStyle = hexA(col.length === 7 ? col : '#d43a2f', (s.style === 'fosforlu' ? 0.45 : 0.28) * k);
+          ctx.lineWidth = (3 + 9 * k) * wide;
           ctx.beginPath(); ctx.moveTo(t[i - 2], t[i - 1]); ctx.lineTo(i + 2 < t.length ? t[i + 2] : s.x, i + 2 < t.length ? t[i + 3] : s.y); ctx.stroke();
         }
       }
       ctx.save();
       ctx.translate(s.x, s.y);
+      if (s.style === 'dolma') {
+        // mürekkep damlası
+        const a = Math.atan2(s.vy, s.vx);
+        ctx.save(); ctx.rotate(a);
+        ctx.fillStyle = '#1d3d7a';
+        ctx.beginPath(); ctx.moveTo(-26, 0); ctx.quadraticCurveTo(-4, -11, 8, -8); ctx.arc(8, 0, 8, -Math.PI / 2, Math.PI / 2); ctx.quadraticCurveTo(-4, 11, -26, 0); ctx.fill();
+        ctx.fillStyle = 'rgba(255,255,255,0.45)'; ctx.beginPath(); ctx.arc(10, -3, 2.5, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      } else if (s.style === 'firca') {
+        // fırça boya sıçratır
+        ctx.fillStyle = col;
+        for (let k = 0; k < 3; k++) { ctx.beginPath(); ctx.arc(noise(s.age * 40 + k) * 14, noise(s.age * 40 + k + 5) * 14, 2 + k, 0, Math.PI * 2); ctx.fill(); }
+      }
       ctx.rotate(s.spin * 0.3 + Math.sin(s.age * 18) * 0.08);
-      const sc = Math.min(1, 0.5 + s.age * 8);
+      const sc = Math.min(1, 0.5 + s.age * 8) * (s.style === 'uclu05' ? 0.8 : s.style === 'uclu07' ? 1.15 : 1);
       ctx.scale(sc, sc);
-      ctx.lineWidth = 5; ctx.strokeStyle = PAPER;
+      ctx.lineWidth = 5; ctx.strokeStyle = s.style === 'dolma' ? 'rgba(0,0,0,0)' : PAPER;
       ctx.font = `30px ${NUM_FONT}`;
-      ctx.strokeText(s.label, 0, 0);
-      ctx.fillStyle = RED;
-      ctx.fillText(s.label, 0, 0);
+      if (s.style !== 'dolma') ctx.strokeText(s.label, 0, 0);
+      ctx.fillStyle = s.style === 'dolma' ? '#fff' : (s.color && s.style === 'fosforlu' ? INK : col);
+      if (s.style === 'fosforlu') { ctx.fillStyle = s.color; ctx.globalAlpha = 0.6; ctx.fillRect(-26, -12, 52, 24); ctx.globalAlpha = 1; ctx.fillStyle = INK; }
+      ctx.font = `${s.style === 'dolma' ? 18 : 30}px ${NUM_FONT}`;
+      ctx.fillText(s.label, s.style === 'dolma' ? 4 : 0, 0);
+      ctx.restore();
+    }
+  }
+
+  // Yerdeki mürekkep lekeleri ve kauçuk silginin yıpranmış kağıt izi
+  function drawGround() {
+    for (const sc of S.scuffs) {
+      const k = 1 - sc.t / 7;
+      ctx.save(); ctx.translate(sc.x, sc.y); ctx.rotate(sc.a);
+      ctx.globalAlpha = 0.5 * k;
+      ctx.fillStyle = '#d9cfbb'; ctx.fillRect(-9, -7, 18, 14);
+      ctx.strokeStyle = 'rgba(120,105,85,0.6)'; ctx.lineWidth = 1;
+      for (let j = 0; j < 4; j++) { const y = -6 + j * 4 + noise(sc.seed + j) * 1.5; ctx.beginPath(); ctx.moveTo(-9, y); ctx.lineTo(9, y + noise(sc.seed + j + 9) * 2); ctx.stroke(); }
+      ctx.fillStyle = 'rgba(80,140,90,0.5)'; ctx.fillRect(noise(sc.seed) * 6, noise(sc.seed + 3) * 5, 2, 2);
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+    for (const k of S.inks) {
+      const life = 1 - k.t / INK_LIFE, grow = Math.min(1, k.t * 6);
+      ctx.save(); ctx.translate(k.x, k.y);
+      ctx.globalAlpha = Math.min(0.8, life * 1.5);
+      ctx.fillStyle = '#1d3d7a';
+      ctx.beginPath();
+      for (let j = 0; j <= 16; j++) {
+        const a = j / 16 * Math.PI * 2, r = INK_R * grow * (0.8 + noise(k.seed + j) * 0.2);
+        j ? ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r * 0.7) : ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r * 0.7);
+      }
+      ctx.closePath(); ctx.fill();
+      for (let j = 0; j < 4; j++) { ctx.beginPath(); ctx.arc(noise(k.seed + j * 3) * INK_R * 1.2, noise(k.seed + j * 7) * INK_R * 0.8, 3 + j, 0, Math.PI * 2); ctx.fill(); }
+      ctx.restore();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // Oyuncunun kuşandığı silgi: hamur şişer, kauçuk yerde sürüklenir
+  function drawEraserOnPlayer() {
+    const g = S.gm;
+    if (!g || !g.eraser) return;
+    if (g.eraser === 'hamur') {
+      S.puttyPop = Math.max(0, (S.puttyPop || 0) - 0.05);
+      const sz = 1 + S.putty * 0.28 + S.puttyPop * 0.3;
+      ctx.save(); ctx.translate(S.px - 22, S.py + 2); ctx.scale(sz, sz);
+      drawPutty(ctx, 0.45);
+      ctx.restore();
+    } else if (g.eraser === 'kaucuk' && Math.hypot(S.pvx, S.pvy) > 20) {
+      const a = Math.atan2(S.pvy, S.pvx);
+      ctx.save(); ctx.translate(S.px - Math.cos(a) * 24, S.py + FOOT_DY - 4 - Math.sin(a) * 8); ctx.rotate(Math.cos(a) * 0.15);
+      drawRubber(ctx, 0.45);
       ctx.restore();
     }
   }
@@ -2310,7 +2671,8 @@
     L(sx, sy, elx, ely, 51); L(elx, ely, hx2, hy2, 53);
     ctx.save();
     ctx.translate(hx2, hy2); ctx.rotate(a);
-    ctx.fillStyle = '#e04b3f'; ctx.fillRect(-10, -4, 30, 8);
+    const HAND = { kursun: '#f2c230', uclu05: '#6b7f99', uclu07: '#26282e', tukenmez: '#e8eef6', dolma: '#2a2d36', fosforlu: '#b8f03a', firca: '#e0407a' };
+    ctx.fillStyle = (S.mode !== 'menu' && S.gm && HAND[S.gm.pen]) || '#e04b3f'; ctx.fillRect(-10, -4, 30, 8);
     ctx.fillStyle = '#f0a0b0'; ctx.fillRect(-15, -4, 5, 8);
     ctx.fillStyle = '#f1d2a6';
     ctx.beginPath(); ctx.moveTo(20, -4); ctx.lineTo(31, 0); ctx.lineTo(20, 4); ctx.closePath(); ctx.fill();
@@ -2525,18 +2887,19 @@
     const sx = canvas.width / W, sy = canvas.height / H;
     const ox = S.shake > 0 ? rand(-1, 1) * S.shake : 0, oy = S.shake > 0 ? rand(-1, 1) * S.shake : 0;
     ctx.setTransform(sx, 0, 0, sy, (ox - S.cam.x) * sx, (oy - S.cam.y) * sy);
-    const inGame = !['menu', 'stages', 'gear'].includes(S.mode);
+    const inGame = !['menu', 'stages', 'gear', 'shop'].includes(S.mode);
     drawPaper();
     // dünya: yalnızca oyun alanında görünür
     ctx.save();
     ctx.beginPath(); ctx.rect(S.cam.x - 20, S.cam.y + PLAY_TOP - 6, W + 40, PLAY_BOTTOM - PLAY_TOP + 16); ctx.clip();
     if (inGame) { drawCompass(boil); drawStaplers(boil, false); drawRulers(boil, false); }
     drawAim();
+    drawGround();
     drawItems();
     drawOrbs();
     drawChains();
     drawEnemies(boil);
-    if (inGame) { drawPlayer(boil); drawRulers(boil, true); drawStaplers(boil, true); drawCombo(); }
+    if (inGame) { drawEraserOnPlayer(); drawPlayer(boil); drawRulers(boil, true); drawStaplers(boil, true); drawCombo(); }
     drawShots();
     drawBullets();
     drawParts();
@@ -2547,7 +2910,7 @@
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     if (inGame) drawOffscreen();
     drawTouchControls();
-    if (!['menu', 'stages', 'gear'].includes(S.mode)) { drawHUD(boil); drawBossBar(); }
+    if (!['menu', 'stages', 'gear', 'shop'].includes(S.mode)) { drawHUD(boil); drawBossBar(); }
     drawCards(boil);
     if (S.hurt > 0) {
       ctx.fillStyle = `rgba(212,58,47,${S.hurt * 0.18})`;
@@ -2992,8 +3355,13 @@
   $('btnNext').addEventListener('click', () => showGear(Math.min(STAGES, S.stage + 1)));
   $('btnGearGo').addEventListener('click', () => { if (gearStage) startStage(gearStage); });
   $('btnGearBack').addEventListener('click', () => { if (gearStage) showStages(); else toMenu(); });
+  $('btnGearShop').addEventListener('click', () => { const st = gearStage; showShop(() => showGear(st)); });
   $('btnMenuGear').addEventListener('click', () => { Snd.init(); showGear(null); });
+  $('btnMenuShop').addEventListener('click', () => { Snd.init(); showShop(toMenu); });
   $('btnStagesGear').addEventListener('click', () => showGear(null));
+  $('btnStagesShop').addEventListener('click', () => showShop(showStages));
+  $('btnShopBag').addEventListener('click', () => showGear(gearStage));
+  $('btnShopBack').addEventListener('click', () => shopBack());
   $('btnClearStages').addEventListener('click', startGame);
   $('btnStagesBack').addEventListener('click', toMenu);
   for (const b of document.querySelectorAll('#quiz [data-k]')) b.addEventListener('click', () => quizKey(b.dataset.k));
@@ -3005,7 +3373,7 @@
   // ---------- başlat ----------
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
-      get S() { return S; }, get save() { return save; }, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, GEAR, totalMods, showGear, collectGear, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      get S() { return S; }, get save() { return save; }, damagePlayer, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, ITEM_TYPES, RARITY, gearMods, showGear, showShop, shopStock, addToBag, rollRarity, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }

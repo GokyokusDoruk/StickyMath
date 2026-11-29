@@ -39,29 +39,56 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 - **Pergel** (2. bölümden itibaren): halkasında 10 saniye durursan (çıkınca dolum geri akar) pergel dönerek bir çember çizer. 8 saniye boyunca çemberdeki sayılar her saniye 5 sıfıra yaklaşır. Sonra 15 saniye dinlenir.
 - **Zımba**: yanından geçince 4'ten geri sayar, sonra çat diye iner ve geniş bir alandaki sayıları birbirine zımbalar. Zımbalı sayılar tek sıra hâlinde, %50 yavaş birlikte yürür. 20 saniye sonra yeniden kullanılır.
 
-## Eşyalar ve kuşanma
+## Çanta, eşyalar ve Kantin
 
-- Yerden aldığın her eşya **kalıcı olarak envantere** gider (bu bölümde etkisi yok). Aynı eşyayı tekrar bulursan seviyesi artar (en fazla ★5; daha sonrası para olur).
-- Bölüm seçince **kuşanma ekranı** açılır: 1 kalem + 3 eşya yuvası. Ana menüden ve bölüm ekranından da "Eşyalar" ile açılır.
-- Kalemler silahları güçlendirir (− ve + vuruşu, ÷ böleni artar); eşyalar can, hasar azaltma, atış/yürüme hızı, XP, ÷ mermisi ve başlangıç silah seviyesi verir. Nadirlik ve seviye arttıkça etki büyür (seviye çarpanı ×1, ×1,5, ×2, ×2,5, ×3).
+Üç yuva var: **Ayakkabı · Silgi · Kalem**. Kuşanılan eşyalar kayda yazılır; oyuna hep son kuşanılanlarla girilir. Bölüm seçince önce **Çanta** açılır (ana menüden ve bölüm ekranından da açılır). Çanta kategorilere ayrılır (sekmeler), her eşya tek tek durur: **Kuşan / Çıkar / Sat**. Satış fiyatı alış fiyatının %30'u; kuşanılan eşya satılamaz.
 
-| | Nadirlik | Etki (★1) |
-|---|---|---|
-| Kurşun kalem | Sıradan | − + güç +1 |
-| Tükenmez kalem | Nadir | − + güç +1, %10 hızlı atış |
-| Fosforlu kalem | Nadir | ÷ güç +1, ÷ +2 mermi |
-| Dolma kalem | Epik | − + güç +2, ÷ güç +1 |
-| Altın dolma kalem | Efsanevi | − + güç +3, ÷ güç +1, %15 hızlı atış |
-| Yara bandı | Sıradan | +15 can |
-| Mürekkep şişesi | Sıradan | %10 XP |
-| Hafif ayakkabı | Nadir | %10 hızlı yürüme |
-| Silgi kalkanı | Nadir | %10 az hasar |
-| Kalemtıraş | Epik | %15 hızlı atış |
-| Yedek kartuş | Epik | ÷ +3 mermi, %30 hızlı dolum |
-| Altın kalemlik | Efsanevi | silahlar +2 seviyeden başlar |
-| Pusula | Efsanevi | +30 can, %15 az hasar |
+### Nadirlik
 
-- Eski kayıttaki kalıcı eşyalar otomatik olarak envantere taşınır ve kuşanılır.
+Her eşya tipi 7 nadirliğin hepsinde çıkabilir; nadirlik arttıkça etki büyür (çarpan).
+
+| Nadirlik | Şans | Etki çarpanı | Kantin fiyatı |
+|---|---|---|---|
+| Dandik | %31,6 | ×0,6 | 15 |
+| Sıradan | %25,3 | ×0,8 | 30 |
+| Sıradışı | %19,0 | ×1 | 60 |
+| Nadir | %12,7 | ×1,25 | 120 |
+| Epik | %6,3 | ×1,5 | 250 |
+| Efsanevi | %3,8 | ×1,8 | 500 |
+| Legendary | %1,3 | ×2,2 | 1000 |
+
+Kalemlerde nadirlik − ve + gücüne +0/+0/+1/+1/+2/+3/+4, ÷ bölenine +0/+0/+0/+1/+1/+1/+2 ekler.
+
+### Ayakkabılar (Sıradışı değerleri)
+- **Spor ayakkabı**: +%15 hız.
+- **Kösele ayakkabı**: +%6 hız, +%1 eşya düşme şansı.
+- **Bot**: +%3 hız, %5 az hasar.
+
+### Silgiler (Sıradışı değerleri)
+- **Hamur silgi**: hasar aldıkça şişer. Darbe başına %6 → %9 → %12 → %15 → %18 az hasar; 5. darbeden sonra eski boyuna döner (3. darbedeki değeri beyaz silgiye eşittir).
+- **Beyaz silgi**: %12 az hasar.
+- **Kauçuk silgi**: %16,8 az hasar ama −%10 hız. Yerde sürüklenir, arkasında yıpranmış kağıt izi bırakır.
+
+Toplam hasar azaltma en fazla %60.
+
+### Kalemler
+- **Kurşun kalem**: normal saldırı, normal hız. Herkese bir Sıradan kurşun kalem verilir; kalem yuvası boşsa temel kurşun kalemle oynanır.
+- **Uçlu kalem 0.5**: güç ×0,6, atış 1,8 kat hızlı, itme yarıya iner.
+- **Uçlu kalem 0.7**: güç ×1,5, atış 1,5 kat yavaş, itme ×1,3.
+- **Tükenmez kalem**: vurduğu sayıyı 3 sn yarı hıza düşürür.
+- **Dolma kalem**: mürekkep atar; çarptığı yere 5 sn duran leke bırakır. Lekedeki sayılar her saniye kalemin gücü kadar sıfıra yaklaşır.
+- **Fosforlu kalem**: renkli atışlar; çarptığı sayıyı o renge boyar, boyalı sayı artık 2× hasar alır (÷ iki kez böler).
+- **Fırça uçlu kalem**: boya sıçratarak vurur; %10 ihtimalle 2× hasar.
+
+### Eşya düşmesi
+- Her öldürmede %3 (+ kösele ayakkabı bonusu). Kombolar ve bosslar **kesin 1 eşya** düşürür.
+- Tip eşit şansla, nadirlik yukarıdaki tabloyla seçilir. Düşen eşya kendi görseliyle, nadirlik renginde parlayarak görünür; alınınca çantaya girer.
+
+### Kantin
+- Gerçek saate göre **her 10 dakikada** vitrin değişir: 1 ayakkabı, 1 silgi, 1 kalem. Nadirlik aynı tabloyla gelir; her biri o 10 dakikada bir kez alınabilir.
+- Para bölüm bitirerek kazanılır; fazlalar çantadan satılır.
+
+Eski sürümlerdeki eşyalar paraya çevrildi.
 
 ## Dalga süresi
 
@@ -71,7 +98,7 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 
 ## Eşyalar ve tek/çift kombosu
 
-- Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir. Alınan eşya envantere gider.
+- Düşen eşya kendi el çizimi görseliyle ve adıyla görünür; etrafı nadirlik renginde parlar, nadirlik arttıkça ışık sütunu uzar (epik/efsanevide kıvılcımlar). Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir. Alınan eşya envantere gider.
 - Her öldürmede %3 eşya düşme şansı. Kombolar ve bosslar **kesin 1 eşya** düşürür (ikiz bosslarda sonuncusu ölünce 1 tane). Kombo/boss düşüşü %3'ten bağımsızdır.
 - Hangi eşyanın düşeceği: aynı nadirlikteki her kalem ve eşya **eşit** şansla düşer; şans yalnızca nadirliğe göre azalır. Eşya başına ağırlık Sıradan 20, Nadir 9, Epik 3, Efsanevi 1. Bugünkü 13 eşyayla bir düşüşte her biri: Sıradan ~%18,5, Nadir ~%8,3, Epik ~%2,8, Efsanevi ~%0,93.
 - Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir eşya düşer (altın halkalı) (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.

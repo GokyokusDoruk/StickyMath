@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=11">
+  <link rel="stylesheet" href="style.css?v=13">
 </head>
 <body>
   <div id="wrap" data-mode="menu">
@@ -35,7 +35,8 @@
         <li>Seviye atla, silahlarını <b>geliştir</b></li>
       </ul>
       <button class="big" id="btnStart">Oyna</button>
-      <button id="btnMenuGear">Eşyalar</button>
+      <button id="btnMenuGear">Çanta</button>
+      <button id="btnMenuShop">Kantin</button>
       <p class="best" id="menuTotals"></p>
     </div>
 
@@ -58,19 +59,34 @@
       <p class="best" id="stTotals"></p>
       <p class="perma" id="stPerma"></p>
       <div id="stGrid" class="stage-grid"></div>
-      <button id="btnStagesGear">Eşyalar</button>
+      <button id="btnStagesGear">Çanta</button>
+      <button id="btnStagesShop">Kantin</button>
       <button id="btnStagesBack">Ana menü</button>
     </div>
 
     <div id="gear" class="overlay">
-      <h2 id="gearTitle">Eşyalar</h2>
-      <p class="sub gear-hint">Bir yuvaya, sonra eşyaya dokun. Dolu yuvaya iki kez dokunursan çıkarırsın.</p>
+      <h2 id="gearTitle">Çanta</h2>
+      <p class="gear-money" id="gearMoney"></p>
       <div class="gear-slots" id="gearSlots"></div>
       <p class="gear-stats" id="gearStats"></p>
+      <div class="tabs" id="gearTabs"></div>
       <div class="gear-grid" id="gearGrid"></div>
       <div class="gear-btns">
         <button class="big" id="btnGearGo">Başla</button>
+        <button id="btnGearShop">Kantin</button>
         <button id="btnGearBack">Geri</button>
+      </div>
+    </div>
+
+    <div id="shop" class="overlay">
+      <h2>Kantin</h2>
+      <p class="sub" id="shopTimer"></p>
+      <p class="gear-money" id="shopMoney"></p>
+      <div class="shop-row" id="shopRow"></div>
+      <p class="sub shop-note">Yüksek nadirlikler vitrine çok az gelir. Fazla eşyalarını çantadan satabilirsin.</p>
+      <div class="gear-btns">
+        <button id="btnShopBag">Çanta</button>
+        <button id="btnShopBack">Geri</button>
       </div>
     </div>
 
@@ -112,6 +128,6 @@
       <button id="btnMenu">Ana menü</button>
     </div>
   </div>
-  <script src="game.js?v=11"></script>
+  <script src="game.js?v=13"></script>
 </body>
 </html>
