@@ -507,6 +507,8 @@
     if (e.boss) {
       Snd.bossKill();
       popup(e.x, e.y - 60, [{ text: `${BOSS_TYPES[e.boss].name} silindi!`, color: '#e0407a', size: 32, font: NUM_FONT }], 1.8);
+      // boss kesin bir eşya düşürür (ikizlerde sonuncusu ölünce bir tane)
+      if (!S.enemies.some(o => o.boss && !o.dead)) dropPerma(e.x, e.y);
     }
     // XP mürekkep damlaları: önce saçılır, sonra oyuncuya uçar
     const total = e.xpVal != null ? e.xpVal : xpFor(e.v0) * (e.boss ? 3 : 1) * (e.minion ? 0.5 : 1), n = Math.min(e.boss ? 14 : 6, Math.ceil(total / 3));
@@ -1113,11 +1115,13 @@
 
   // ---------- eşyalar ve kalemler ----------
   const ITEM_DROP_RATE = 0.03;
+  // w: TEK BİR eşyanın ağırlığı. Aynı nadirlikteki her eşya ve kalem eşit şansla düşer;
+  // şans yalnızca nadirliğe göre azalır (eşya sayısından etkilenmez).
   const RARITY = [
-    { name: 'Sıradan', color: '#7d776f', w: 60 },
-    { name: 'Nadir', color: '#2f6fd1', w: 27 },
-    { name: 'Epik', color: '#8e44d8', w: 10 },
-    { name: 'Efsanevi', color: '#d69a00', w: 3 },
+    { name: 'Sıradan', color: '#7d776f', w: 20 },
+    { name: 'Nadir', color: '#2f6fd1', w: 9 },
+    { name: 'Epik', color: '#8e44d8', w: 3 },
+    { name: 'Efsanevi', color: '#d69a00', w: 1 },
   ];
   function upgradeWeapon(i) { if (S.wlv[i] < MAX_WLV) { S.wlv[i]++; return true; } return false; }
 
@@ -1208,8 +1212,7 @@
     return line;
   }
   function dropGear(x, y, sure) {
-    const r = rollRarity(), pool = GEAR.filter(g => g.r === r);
-    const def = pool[randi(0, pool.length - 1)];
+    const def = rollGear(), r = def.r;
     S.items.push({ x, y, def, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
     addPart('ring', x, y, 0, 0, sure ? 0.7 : 0.5, sure ? '#d69a00' : RARITY[r].color, 10, sure ? { grow: 90 } : undefined);
     sure ? Snd.levelUp() : Snd.ammo();
@@ -1217,10 +1220,11 @@
   const dropItem = (x, y) => dropGear(x, y, false);
   const dropPerma = (x, y) => dropGear(x, y, true);
 
-  function rollRarity() {
-    let x = Math.random() * RARITY.reduce((a, r) => a + r.w, 0);
-    for (let i = 0; i < RARITY.length; i++) { x -= RARITY[i].w; if (x < 0) return i; }
-    return 0;
+  // Her eşya kendi nadirliğinin ağırlığıyla çekilir
+  function rollGear() {
+    let x = Math.random() * GEAR.reduce((a, g) => a + RARITY[g.r].w, 0);
+    for (const g of GEAR) { x -= RARITY[g.r].w; if (x < 0) return g; }
+    return GEAR[0];
   }
   function updateItems(dt) {
     const cx = S.px, cy = S.py + 20;

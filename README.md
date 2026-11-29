@@ -72,7 +72,8 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 ## Eşyalar ve tek/çift kombosu
 
 - Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir. Alınan eşya envantere gider.
-- Her öldürmede %3 eşya düşme şansı. Nadirlik: Sıradan %60, Nadir %27, Epik %10, Efsanevi %3.
+- Her öldürmede %3 eşya düşme şansı. Kombolar ve bosslar **kesin 1 eşya** düşürür (ikiz bosslarda sonuncusu ölünce 1 tane). Kombo/boss düşüşü %3'ten bağımsızdır.
+- Hangi eşyanın düşeceği: aynı nadirlikteki her kalem ve eşya **eşit** şansla düşer; şans yalnızca nadirliğe göre azalır. Eşya başına ağırlık Sıradan 20, Nadir 9, Epik 3, Efsanevi 1. Bugünkü 13 eşyayla bir düşüşte her biri: Sıradan ~%18,5, Nadir ~%8,3, Epik ~%2,8, Efsanevi ~%0,93.
 - Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir eşya düşer (altın halkalı) (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
 - **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 eşya düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
 
