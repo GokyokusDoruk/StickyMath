@@ -301,3 +301,11 @@ button.slot.sel { background: #fff3b0; }
 .shop-row .gcard .buy { grid-row: span 2; font-size: calc(var(--s) * 18px); background: #ffe066; padding: calc(var(--s) * 4px) calc(var(--s) * 12px); }
 .shop-row .gcard .buy[disabled] { background: #e4dccb; opacity: .7; cursor: default; transform: none; }
 .shop-note { font-size: calc(var(--s) * 15px); opacity: .65; }
+
+/* dünya sekmeleri */
+.worlds button { font-size: calc(var(--s) * 17px); padding: calc(var(--s) * 3px) 0; min-width: 0; }
+.worlds button.done { background: #d9f0d2; }
+.worlds button.on { background: #ffe066; }
+.worlds button[disabled] { opacity: .35; cursor: default; transform: none; }
+.world-name { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 22px); }
+#stages .stage-grid button.stage .st { font-size: calc(var(--s) * 12px); }
