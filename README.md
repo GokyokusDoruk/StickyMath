@@ -108,14 +108,32 @@ Eski sürümlerdeki eşyalar paraya çevrildi.
 
 Ölen sayılar mor XP damlası bırakır. XP barı dolunca seviye atlarsın ve bir silahı geliştirirsin (+10 can). **Seviye, XP ve silah geliştirmeleri kalıcıdır**: kayda yazılır ve bölümden bölüme taşınır; oyuna her zaman son seviyenle girersin. Seçilmemiş bir yükseltme varsa bölüme girince hemen sorulur.
 
-## Bölümler ve bosslar
+## Dünyalar, bölümler ve bosslar
 
-- 20 bölüm, her biri 10 dalga. 5. ve 10. dalgalar silgi bossu.
-- Zorluk 1–16 arası yumuşak artar, 17–20 sert sıçrar. Bütün bölümler ayrıca %20 zorlaştırıldı (`DIFF = 1.2`): sayı büyüklüğü, hız, temas hasarı, doğma sıklığı ve boss canı ×1,2; dalga süresi ÷1,2. Dalgadaki düşman sayısı ×1,5 (en fazla 39).
-- Vurulan sayının geri itilmesi %35 azaltıldı.
-- Bosslar: Şişko, Şapkalı (küçük sayı çağırır), Koşucu (atılır), Öğretmen (hesap makinesi sorusu sorar), Zombi (kendini onarır), Ninja (ışınlanır, kırıntı fırlatır), Hayalet (görünmez olur), İkiz, Kral; 20. bölümün sonunda Dev Silgi.
+- **10 dünya × 10 bölüm = 100 bölüm**, her bölümde 10 dalga. 5. ve 10. dalgalar silgi bossu (boss dalgalarında süre yok). Bölüm seçme ekranında üstte dünya sekmeleri, altında o dünyanın 10 bölümü var; bölümler sırayla açılır.
+- Her dünyanın **kendi kâğıdı ve rengi** vardır, öne çıkan düşman türü ve harita nesneleri farklıdır:
+
+| Dünya | Kâğıt | Öne çıkan |
+|---|---|---|
+| 1 Çizgili Sayfa | çizgili defter | temel düşmanlar |
+| 2 Kareli Sayfa | kareli defter | kahve lekeli, ± değişken |
+| 3 Mutlak Vadi | noktalı defter | mutlak değer |
+| 4 Üs Ormanı | sarı bloknot | üslü sayılar |
+| 5 Şifacı Kampı | düz kâğıt | şifacılar |
+| 6 Değişken Çarşısı | kareli defter | ± değişken, büyüyen |
+| 7 Tuzak Bahçesi | noktalı defter | çok sıfır tuzağı |
+| 8 Cetvel Çölü | sarı bloknot | bol cetvel |
+| 9 Zımba Fabrikası | düz kâğıt | bol zımba ve pergel |
+| 10 Silgi Kalesi | çizgili defter | hepsi karışık |
+
+- Dünyadaki 10 bölümün her birinin ayrı bir çarpanı da var, böylece 100 bölümün hepsi farklıdır: 1 Isınma, 2 Kalabalık, 3 Hızlı sayılar, 4 Dev sayılar, 5 Dar süre, 6 Cetvel yağmuru, 7 Özel ordu, 8 Sert çarpışma, 9 Sık doğuş, 10 **Dünya finali**.
+- Her dünyanın finali (10. bölüm, 10. dalga) kendi bossuyla biter ve %40 daha sağlamdır: Şişko, Şapkalı, Koşucu, Öğretmen, Zombi, Ninja, Hayalet, İkiz, Kral; **100. bölümün sonunda Dev Silgi**.
+- Zorluk: ilk 20 bölüm eski eğriyle aynı gider, sonra 100. bölüme kadar yarı hızla yükselir. Her şey ayrıca %20 zorlaştırılmıştır (`DIFF = 1.2`) ve dalgadaki düşman sayısı ×1,5'tir (en fazla 40).
+- Her seviye +3 en fazla can verir (kalıcı).
+- Vurulan sayının geri itilmesi toplamda yaklaşık %51 azaltıldı (%35, sonra %25).
+- Bosslar: Şişko, Şapkalı (küçük sayı çağırır), Koşucu (atılır), Öğretmen (hesap makinesi sorusu sorar), Zombi (kendini onarır), Ninja (ışınlanır, kırıntı fırlatır), Hayalet (görünmez olur), İkiz, Kral, Dev Silgi.
 - Bosslarda ÷ zırhı: tek ÷ vuruşu başlangıç değerinin en fazla %12'sini götürür.
-- Bölümü ilk kez geçmek +1 yetenek puanı verir; para her seferinde verilir, ölünce geçilen dalga oranında. İlerleme `localStorage`'da (`sm_save_v1`).
+- Bölümü ilk kez geçmek +1 yetenek puanı verir. Para bölüm numarasıyla artar (25 + 5×bölüm); ölünce geçilen dalga oranında verilir. İlerleme `localStorage`'da (`sm_save_v1`).
 
 ## Yayın
 
