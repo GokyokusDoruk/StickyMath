@@ -16,7 +16,7 @@ Tarayıcıda oynanan matematik aksiyon oyunu. Sayılar defter sayfasında çöp 
 - `−n`, `+n`: sınırsız. Doğru yöne vuruş sıfırı geçmez, sıfırda durur.
 - `÷n`: sayıyı böler (kalan atılır).
 - `÷` 5 mermiyle başlar, her 20 saniyede 1 mermi dolar.
-- Seviye 1'de `−1 +1 ÷2`. Her geliştirme 1 artırır, her silah 30 seviyeye kadar.
+- Seviye 1'de `−1 +1 ÷2`. Her geliştirme 1 artırır, her silah 30 seviyeye kadar. Kalemlerin nadirlik gücü bunun üstüne eklenir.
 
 ## Özel düşmanlar
 
@@ -78,7 +78,7 @@ Toplam hasar azaltma en fazla %60.
 - **Tükenmez kalem**: vurduğu sayıyı 3 sn yarı hıza düşürür.
 - **Dolma kalem**: mürekkep atar; çarptığı yere 5 sn duran leke bırakır. Lekedeki sayılar her saniye kalemin gücü kadar sıfıra yaklaşır.
 - **Fosforlu kalem**: renkli atışlar; çarptığı sayıyı o renge boyar, boyalı sayı artık 2× hasar alır (÷ iki kez böler).
-- **Fırça uçlu kalem**: boya sıçratarak vurur; %10 ihtimalle 2× hasar.
+- **Fırça uçlu kalem**: boya sıçratarak vurur; vurduğu sayının etrafındaki (≈95 px) sayılara hasarın %50'sini verir. Boss'a ve zırhlı/üslü sayılara sıçramaz.
 
 ### Eşya düşmesi
 - Her öldürmede %3 (+ kösele ayakkabı bonusu). Kombolar ve bosslar **kesin 1 eşya** düşürür.
@@ -106,7 +106,7 @@ Eski sürümlerdeki eşyalar paraya çevrildi.
 
 ## XP ve seviye
 
-Ölen sayılar mor XP damlası bırakır. XP barı dolunca seviye atlarsın ve bir silahı geliştirirsin (+10 can).
+Ölen sayılar mor XP damlası bırakır. XP barı dolunca seviye atlarsın ve bir silahı geliştirirsin (+10 can). **Seviye, XP ve silah geliştirmeleri kalıcıdır**: kayda yazılır ve bölümden bölüme taşınır; oyuna her zaman son seviyenle girersin. Seçilmemiş bir yükseltme varsa bölüme girince hemen sorulur.
 
 ## Bölümler ve bosslar
 
