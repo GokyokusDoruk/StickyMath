@@ -110,7 +110,8 @@
 
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0 });
+  // level / xp / wlv / pending: oyuncu seviyesi, silah geliştirmeleri ve henüz seçilmemiş yükseltmeler bölümler arası kalıcıdır
+  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, level: 1, xp: 0, wlv: [1, 1, 1], pending: 0 });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -636,9 +637,8 @@
     if (e.armor > 0) { addLabel(s.x, s.y - 14, wLabel(i, S.wlv[i]), '#8a8580', 20); breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, dir); return; }
     const v = e.value;
-    // boyalı sayı 2× hasar alır; fırça kalem %10 ihtimalle 2× vurur
+    // boyalı sayı 2× hasar alır
     let mul = e.paint ? 2 : 1;
-    if (g.crit && Math.random() < g.crit / 100) { mul *= 2; addLabel(e.x, e.y - e.r - 26, 'SANAT! ×2', '#e0407a', 24); }
     if (g.paint && s.color) { e.paint = s.color; }
     let nv, label;
     if (i < 2) {
@@ -662,7 +662,37 @@
     else { e.prev = v; e.value = nv; e.change = 1; e.pop = 1; e.flash = 1; e.r = enemyRadius(e); }
     addLabel(s.x, s.y - 14, label, RED, 22);
     Snd.hit(nv);
+    const col = s.color;
     if (nv === 0) killEnemy(e);
+    if (g.splash && !e.boss) paintSplash(e, i, p, g.splash / 100, col);
+  }
+
+  // Zırhsız, üssüz sayıya düz vuruşun sonucu (sıfırı geçmez)
+  function plainResult(v, i, p) {
+    if (i < 2) {
+      const nv = i === 0 ? v - p : v + p;
+      return ((v > 0 && nv < 0) || (v < 0 && nv > 0)) ? 0 : nv;
+    }
+    return Math.trunc(v / p);
+  }
+  // Fırça kalem: boya vurulan sayının etrafına sıçrar, yakındaki sayılar hasarın `frac` kadarını alır
+  const SPLASH_R = 95;
+  function paintSplash(src, i, p, frac, color) {
+    const col = color || '#e0407a';
+    addPart('ring', src.x, src.y, 0, 0, 0.4, col, 10, { grow: SPLASH_R - 10 });
+    for (let k = 0; k < 16; k++) { const a = rand(0, Math.PI * 2), sp = rand(120, 300); addPart('dot', src.x, src.y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.6), col, rand(2.5, 5)); }
+    for (const n of S.enemies.slice()) {
+      if (n === src || n.dead || n.boss || n.trap || n.armor > 0 || (n.base && n.exp) || n.write < 1) continue;
+      if (Math.hypot(n.x - src.x, n.y - src.y) > SPLASH_R + n.r * 0.5) continue;
+      const v = n.value, full = plainResult(v, i, p), delta = v - full;
+      if (!delta) continue;
+      const half = Math.sign(delta) * Math.max(1, Math.floor(Math.abs(delta) * frac));
+      const nv = v - half;
+      n.prev = v; n.value = nv; n.change = 1; n.pop = 0.8; n.flash = 1; n.r = enemyRadius(n);
+      addLabel(n.x, n.y - n.r - 8, `${fmt(v)}→${fmt(nv)}`, col, 20);
+      for (let k = 0; k < 5; k++) { const a = rand(0, Math.PI * 2); addPart('dot', n.x, n.y, Math.cos(a) * 140, Math.sin(a) * 140, 0.35, col, 3); }
+      if (nv === 0) killEnemy(n);
+    }
   }
 
   function contactDamage(e) {
@@ -1189,7 +1219,7 @@
     { id: 'tukenmez', slot: 'pen', name: 'Tükenmez kalem', info: 'Vurduğunu 3 sn yavaşlatır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], slow: 3 }) },
     { id: 'dolma', slot: 'pen', name: 'Dolma kalem', info: 'Mürekkep atar, yere leke bırakır; lekedekiler her sn hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], ink: 1 }) },
     { id: 'fosforlu', slot: 'pen', name: 'Fosforlu kalem', info: 'Renkli atış; boyadığı sayı 2× hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], paint: 1 }) },
-    { id: 'firca', slot: 'pen', name: 'Fırça uçlu kalem', info: 'Sanatsal vuruş; %10 ihtimalle 2× hasar', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], crit: 10 }) },
+    { id: 'firca', slot: 'pen', name: 'Fırça uçlu kalem', info: 'Boya sıçratır; hasarın %50\'sini etrafındaki sayılara verir', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], splash: 50 }) },
   ];
   const TYPE_BY = Object.fromEntries(ITEM_TYPES.map(t => [t.id, t]));
   const SLOTS = [['shoe', 'Ayakkabı'], ['eraser', 'Silgi'], ['pen', 'Kalem']];
@@ -1204,6 +1234,7 @@
     if (st.putty) t.push(`%${r1(st.putty * 0.5)} → %${r1(st.putty * 1.5)} az hasar`);
     if (st.pow) t.push(`− + güç +${st.pow}`);
     if (st.div) t.push(`÷ +${st.div}`);
+    if (st.splash) t.push(`%${st.splash} hasar etrafa`);
     return t.join(' · ');
   }
   // Kayıt: save.bag = [{ uid, type, r }], save.equip = { shoe, eraser, pen } (uid)
@@ -1216,7 +1247,7 @@
   const equipped = slot => bagItem(save.equip[slot]);
   // Kuşanılan eşyaların toplam etkisi
   function gearMods() {
-    const m = { pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, crit: 0, pen: 'kursun', eraser: null, shoe: null };
+    const m = { pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, splash: 0, pen: 'kursun', eraser: null, shoe: null };
     for (const [slot] of SLOTS) {
       const it = equipped(slot);
       if (!it) continue;
@@ -1224,7 +1255,7 @@
       const st = TYPE_BY[it.type].stats(it.r);
       if (st.pow) { m.pow[0] += st.pow; m.pow[1] += st.pow; }
       if (st.div) m.pow[2] += st.div;
-      for (const k of ['spd', 'drop', 'armor', 'putty', 'slow', 'ink', 'paint', 'crit']) if (st[k]) m[k] += st[k];
+      for (const k of ['spd', 'drop', 'armor', 'putty', 'slow', 'ink', 'paint', 'splash']) if (st[k]) m[k] += st[k];
       for (const k of ['scale', 'cd', 'kb']) if (st[k]) m[k] *= st[k];
     }
     return m;
@@ -1300,6 +1331,9 @@
     S = newState();
     S.pointer = pointer; S.pointer.down = false;
     S.stage = s; S.cfg = stageCfg(s);
+    S.started = true;
+    S.level = save.level; S.xp = save.xp; S.xpShown = save.xp / xpNeed(save.level);
+    S.wlv = save.wlv.slice(); S.pendingLevels = save.pending || 0;
     applyGear();
     paper = s % 2 === 0 ? 'grid' : 'lined';
     renderBackground();
@@ -1307,9 +1341,18 @@
     setMode('play');
     showOverlay(null);
     startWave();
+    if (S.pendingLevels > 0) openLevelUp();   // geçen oturumdan kalan seçilmemiş yükseltme
+  }
+
+  // Seviye ve silah geliştirmelerini kayda yaz (bölüm bitince, ölünce, dalga arasında, duraklatınca, sekme kapanırken)
+  function syncProgress() {
+    if (!S || !S.started) return;
+    save.level = S.level; save.xp = Math.floor(S.xp * 100) / 100; save.wlv = S.wlv.slice(); save.pending = S.pendingLevels;
+    writeSave();
   }
 
   function stageClear() {
+    syncProgress();
     setMode('clear');
     S.pointer.down = false; S.stick = null; S.aimTouch = null;
     const s = S.stage, first = !save.cleared.includes(s);
@@ -1356,6 +1399,7 @@
     S.wlv[i]++;
     S.pendingLevels--;
     S.hp = Math.min(S.maxHp, S.hp + 10);
+    syncProgress();
     showOverlay(null);
     setMode('play');
     popup(S.px, S.py - 110, [
@@ -1375,7 +1419,7 @@
   function showStages() {
     const p = S.pointer; S = newState(); S.pointer = p;
     setMode('stages');
-    $('stTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı`;
+    $('stTotals').textContent = `Seviye ${save.level} · ${save.money} para · ${save.sp} yetenek puanı`;
     const eq = SLOTS.map(([sl]) => equipped(sl)).filter(Boolean).map(itemName);
     $('stPerma').textContent = eq.length ? `Kuşanılan: ${eq.join(' · ')}` : 'Kuşanılan eşya yok';
     const grid = $('stGrid');
@@ -1516,15 +1560,16 @@
     });
   }
 
-  function pauseGame() { if (S.mode !== 'play') return; setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
+  function pauseGame() { if (S.mode !== 'play') return; syncProgress(); setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
   function resumeGame() { if (S.mode !== 'pause') return; Snd.init(); setMode('play'); showOverlay(null); }
   function toMenu() {
     const p = S.pointer; S = newState(); S.pointer = p; setMode('menu');
-    $('menuTotals').textContent = `${save.money} para · ${save.sp} yetenek puanı · ${save.cleared.length}/${STAGES} bölüm`;
+    $('menuTotals').textContent = `Seviye ${save.level} · ${save.money} para · ${save.sp} yetenek puanı · ${save.cleared.length}/${STAGES} bölüm`;
     if (save.refund) { $('menuTotals').textContent += ` · Eski eşyaların ${save.refund} paraya çevrildi`; delete save.refund; writeSave(); }
     showOverlay('menu');
   }
   function gameOver() {
+    syncProgress();
     setMode('over');
     S.pointer.down = false; S.stick = null; S.aimTouch = null; S.quiz = null;
     // bölüm ilerlemesine göre para: geçilen dalga oranında
@@ -1589,6 +1634,7 @@
         S.waveActive = false;
         S.waveTime = 0;
         S.bullets.length = 0;
+        syncProgress();
         if (S.wave >= WAVES) { stageClear(); return; }
         S.nextWaveT = 2.2;
         const bonus = S.wave * 10, heal = Math.min(isBossWave(S.wave) ? 30 : 10, S.maxHp - S.hp);
@@ -3344,6 +3390,7 @@
   window.addEventListener('blur', () => { S.pointer.down = false; S.keyFire = false; S.keys = {}; pauseGame(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
   window.addEventListener('resize', resize);
+  window.addEventListener('pagehide', syncProgress);
 
   const btnMute = $('btnMute');
   const syncMute = () => btnMute.classList.toggle('off', Snd.muted);
@@ -3373,7 +3420,7 @@
   // ---------- başlat ----------
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
-      get S() { return S; }, get save() { return save; }, damagePlayer, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, ITEM_TYPES, RARITY, gearMods, showGear, showShop, shopStock, addToBag, rollRarity, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      get S() { return S; }, get save() { return save; }, damagePlayer, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, ITEM_TYPES, RARITY, gearMods, showGear, showShop, shopStock, addToBag, rollRarity, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, syncProgress, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }
