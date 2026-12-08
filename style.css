@@ -390,3 +390,45 @@ button.pin-note.sel { outline: 3px solid #ffe066; }
 @keyframes flash { 0% { transform: scale(1.12); box-shadow: 0 0 0 calc(var(--s) * 8px) #ffe066; } 100% { transform: none; box-shadow: none; } }
 .gcard button.merge { grid-column: 1 / -1; font-size: calc(var(--s) * 14px); padding: calc(var(--s) * 2px) 0; background: #d8c2ff; }
 .gcard .in i { color: #8a6a00; }
+
+/* ana menü düğme sıraları */
+.menu-row { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--s) * 8px); }
+.menu-row button { font-size: calc(var(--s) * 22px); padding: calc(var(--s) * 3px) calc(var(--s) * 16px); }
+#menu { gap: calc(var(--s) * 10px); }
+
+/* günlük meydan okuma */
+.daily-card {
+  display: flex; flex-direction: column; gap: calc(var(--s) * 6px); width: 100%;
+  background: #fff9d6; border: 2px dashed rgba(31, 29, 27, .4); padding: calc(var(--s) * 14px); transform: rotate(-1deg);
+}
+.dy-rule { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 36px); color: #7a4bd8; }
+.dy-txt { font-size: calc(var(--s) * 24px); }
+.dy-st { font-size: calc(var(--s) * 18px); opacity: .7; }
+.dy-rw { font-size: calc(var(--s) * 20px); color: #2f9a6a; }
+
+/* başarımlar */
+#ach { justify-content: flex-start; padding: calc(var(--s) * 22px) calc(var(--s) * 18px); gap: calc(var(--s) * 8px); }
+#ach h2 { font-size: calc(var(--s) * 44px); margin: 0; }
+.ach-list { width: 100%; flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: calc(var(--s) * 6px); text-align: left; padding: calc(var(--s) * 4px); }
+.ach {
+  display: flex; align-items: center; gap: calc(var(--s) * 8px);
+  background: #fbf8f1; border: 2px solid rgba(31, 29, 27, .3); border-radius: calc(var(--s) * 8px); padding: calc(var(--s) * 6px) calc(var(--s) * 10px);
+}
+.ach.ok { background: #d9f0d2; border-color: #2f9a6a; }
+.ach .ck { flex: none; width: calc(var(--s) * 24px); font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 24px); color: #2f9a6a; text-align: center; }
+.ach .bd { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.ach .nm { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 18px); }
+.ach .ds { font-size: calc(var(--s) * 15px); opacity: .75; }
+.ach .rw { flex: none; font-size: calc(var(--s) * 14px); color: #a07400; text-align: right; max-width: calc(var(--s) * 130px); }
+.ach .bar { height: calc(var(--s) * 5px); background: rgba(31, 29, 27, .1); border-radius: 9px; overflow: hidden; margin-top: calc(var(--s) * 3px); }
+.ach .bar i { display: block; height: 100%; background: #9b78e6; }
+#achToast {
+  position: absolute; left: 50%; top: calc(var(--s) * 140px); transform: translate(-50%, calc(var(--s) * -30px)) rotate(-2deg);
+  display: flex; flex-direction: column; align-items: center; pointer-events: none; opacity: 0; z-index: 20;
+  background: #ffe066; border: 3px solid #1f1d1b; padding: calc(var(--s) * 8px) calc(var(--s) * 20px);
+  box-shadow: calc(var(--s) * 4px) calc(var(--s) * 5px) 0 rgba(31, 29, 27, .25); transition: opacity .25s, transform .25s;
+}
+#achToast.show { opacity: 1; transform: translate(-50%, 0) rotate(-2deg); }
+#achToast .t { font-size: calc(var(--s) * 16px); opacity: .7; }
+#achToast .n { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 28px); }
+#achToast .r { font-size: calc(var(--s) * 17px); color: #7a4bd8; }

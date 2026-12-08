@@ -46,7 +46,7 @@
   // Silah gücü: seviye + kalemin nadirlik bonusu, uçlu kalemlerde ölçek (0.5 az, 0.7 çok)
   const wPow = (i, lv) => {
     const g = S && S.gm, base = (i < 2 ? lv : lv + 1) + (g ? g.pow[i] : 0);
-    return Math.max(i < 2 ? 1 : 2, Math.round(base * (g ? g.scale : 1)));
+    return Math.max(i < 2 ? 1 : 2, Math.round(base * (g ? g.scale : 1) * (g && i < 2 ? g.pm || 1 : 1)));
   };
   const wLabel = (i, lv) => WEAPONS[i].sym + wPow(i, lv);
   const WEAPON_DESC = [
@@ -68,7 +68,8 @@
   // ---------- bölümler ----------
   // 10 dünya × 10 bölüm = 100 bölüm. Her bölümde 10 dalga; 5. ve 10. dalga boss.
   const WORLD_N = 10, PER_WORLD = 10, STAGES = WORLD_N * PER_WORLD, WAVES = 10;
-  const isBossWave = w => w === 5 || w === 10;
+  // sonsuz modda her 10. dalga boss
+  const isBossWave = w => (S && S.endless ? w % 10 === 0 : w === 5 || w === 10);
   const worldOf = s => Math.ceil(s / PER_WORLD);
   const inWorld = s => ((s - 1) % PER_WORLD) + 1;
   // Her dünyanın kâğıdı, rengi ve öne çıkan düşman/nesneleri farklı.
@@ -266,6 +267,7 @@
       waveTime: 0, waveLeft: 0,
       combo: { par: -1, n: 0, fade: 0 },
       gm: null, inks: [], scuffs: [], putty: 0, shotN: 0, scuffD: 0,
+      time: 0, endless: false, daily: null,
       calcs: [], calcCD: 0, calcHold: null, dashT: 0, dashCD: 0, redN: 0, revived: false,
       fires: [], burnT: 0, burnTick: 0,   // tek/çift kombosu: par 0 = çift, 1 = tek
       prime: 0,                            // üst üste öldürülen pozitif asal sayı sayısı
@@ -400,6 +402,7 @@
         add('frac', s >= 12);
         add('fact', s >= 14);
         add('heal', (s >= 5 || (s === 4 && w >= 6)) && healers < 1 + Math.floor(s / 20) + (c.world.feat.heal ? 2 : 0));
+        if (S.daily && S.daily.rule === 'kesir') for (let q = 0; q < 8; q++) pool.push('frac');   // günlük kural: kesir günü
         if (pool.length) kind = pool[randi(0, pool.length - 1)];
         if (kind === 'heal') healers++;
       }
@@ -413,13 +416,27 @@
     return out;
   }
 
+  // Sonsuz mod: dalga ilerledikçe bölüm zorluğu yükselir; 60. dalgadan sonra kalabalık ve hız ayrıca artar
+  function endlessCfg(w) {
+    const s = Math.min(STAGES, 1 + Math.floor((w - 1) * 1.2));
+    const c = stageCfg(s), over = Math.max(0, w - 60);
+    c.count *= 1 + over * 0.02; c.spd *= 1 + over * 0.008; c.mult *= 1 + over * 0.01;
+    return { s, c };
+  }
+  const ENDLESS_BOSS = w => (w % 50 === 0 ? 'dev' : BOSS_ROTATION[(w / 10 - 1) % BOSS_ROTATION.length]);
   function startWave(hurried) {
     S.wave++;
+    if (S.endless) {
+      const { s, c } = endlessCfg(S.wave);
+      S.stage = s; S.cfg = c;
+      if (c.world.paper !== paper || c.world.tint !== tint) { paper = c.world.paper; tint = c.world.tint; }
+      if (S.wave > save.endlessWave) { save.endlessWave = S.wave; achCheck(); }
+    }
     S.resolved = 0;
     S.waveActive = true;
-    S.waveTime = S.waveLeft = isBossWave(S.wave) ? 0 : waveDuration(S.stage, S.wave);
+    S.waveTime = S.waveLeft = isBossWave(S.wave) ? 0 : waveDuration(S.stage, S.endless ? 5 : S.wave);
     if (isBossWave(S.wave)) {
-      const type = bossFor(S.stage, S.wave);
+      const type = S.endless ? ENDLESS_BOSS(S.wave) : bossFor(S.stage, S.wave);
       S.spawnQueue = [];
       S.bossPending = type;
       S.waveTotal = BOSS_TYPES[type].twins ? 2 : 1;
@@ -430,8 +447,8 @@
       S.spawnQueue = genWave(S.wave);
       S.waveTotal = S.spawnQueue.filter(q => q.kind !== 'zero').length;
       S.spawnT = 1.5;
-      const hint = S.stage === 1 ? WAVE_HINTS[S.wave] : (S.wave === 1 ? `${S.cfg.world.name} · ${S.cfg.mod.name}` : '');
-      S.banner = { text: `Dalga ${S.wave}/${WAVES}`, sub: hurried ? 'Süre doldu! Eskiler 2× hızlı' : (hint || `${S.waveTime} saniye`), t: 0, life: 2.0 };
+      const hint = S.endless ? (S.wave === 1 ? 'Sonsuz mod: ne kadar dayanırsın?' : '') : S.daily && S.wave === 1 ? `Günün kuralı: ${S.daily.name}` : S.stage === 1 ? WAVE_HINTS[S.wave] : (S.wave === 1 ? `${S.cfg.world.name} · ${S.cfg.mod.name}` : '');
+      S.banner = { text: S.endless ? `Dalga ${S.wave}` : `Dalga ${S.wave}/${WAVES}`, sub: hurried ? 'Süre doldu! Eskiler 2× hızlı' : (hint || `${S.waveTime} saniye`), t: 0, life: 2.0 };
       Snd.wave();
     }
   }
@@ -527,6 +544,7 @@
     if (e.trap) e.spd = 14;
     if (q.wave) e.wave = q.wave;
     if (q.rage && !e.trap) { e.rage = true; e.spd *= 2; }
+    if (S.daily && S.daily.rule === 'kahve' && !e.trap && !e.coffee) e.coffee = 10;   // günlük kural: kahve günü
     if (q.kind !== 'n' && !S.seen[q.kind]) {
       S.seen[q.kind] = true;
       const [t, sub] = KIND_HINTS[q.kind];
@@ -619,6 +637,8 @@
   // ---------- oyun olayları ----------
   function killEnemy(e) {
     e.dead = true;
+    stat('kills');
+    if (e.boss) stat('bossKills');
     if (!e.minion && e.wave === S.wave) S.resolved++;
     burst(e.x, e.y, e.boss ? 50 : 18, e.boss ? '#e0407a' : INK);
     addPart('ghost', e.x, e.y, 0, 0, e.boss ? 0.9 : 0.45, INK, e.boss ? 110 : 46, { text: '0' });
@@ -647,17 +667,19 @@
   // Tek/çift kombosu: aynı türden 10 öldürme = kesin eşya. Yazı 3. öldürmede çıkar.
   const COMBO_GOAL = 10, COMBO_SHOW = 3;
   // Asal sayı kombosu: 2 pozitif asal üst üste = kombo; sonraki her asal kesin eşya düşürür.
-  const PRIME_START = 2;
+  const PRIME_START_N = 2;
+  const primeStart = () => (S.daily && S.daily.rule === 'asal' ? 1 : PRIME_START_N);   // günlük kural: asal günü
   const isPrime = n => { if (n < 2 || n % 1) return false; for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
   function primeKill(e) {
     if (!isPrime(e.v0)) {
-      if (S.prime >= PRIME_START) addLabel(S.px, S.py - 136, 'Asal kombo bozuldu', '#8a8580', 20);
+      if (S.prime >= primeStart()) addLabel(S.px, S.py - 136, 'Asal kombo bozuldu', '#8a8580', 20);
       S.prime = 0;
       return;
     }
     S.prime++;
-    if (S.prime === PRIME_START) { addLabel(S.px, S.py - 136, 'Asal sayı kombosu!', '#d69a00', 24); Snd.select(); }
-    else if (S.prime > PRIME_START) {
+    statMax('primeMax', S.prime - primeStart());
+    if (S.prime === primeStart()) { addLabel(S.px, S.py - 136, 'Asal sayı kombosu!', '#d69a00', 24); Snd.select(); }
+    else if (S.prime > primeStart()) {
       dropPerma(e.x, e.y);
       addLabel(e.x, e.y - 40, `${e.v0} asal!`, '#d69a00', 24);
     }
@@ -675,6 +697,7 @@
       dropPerma(e.x, e.y);
       popup(e.x, e.y - 50, [{ text: `${C.n} ${par ? 'tek' : 'çift'}!`, color: '#d69a00', size: 34, font: NUM_FONT }, { text: 'Kalıcı eşya düştü', color: INK, size: 20, font: UI_FONT }], 1.4);
       C.par = -1; C.n = 0;
+      stat('combos');
     }
   }
 
@@ -723,6 +746,7 @@
     addLabel(e.x, e.y - e.r - 10, `${n}! = ${factorial(n)}`, '#0f7f8f', 26);
     burst(e.x, e.y, 8, '#0f7f8f');
     Snd.mark();
+    stat('factOpen');
   }
 
   // Kesirli sayı: − ve + payı sıfıra yaklaştırır (pay 0 = ölür), ÷ paydayı böler (payda 0 = TANIMSIZ!)
@@ -735,7 +759,7 @@
       e.prev = v; e.value = nv; e.change = 1; e.pop = 1; e.flash = 1; e.r = enemyRadius(e);
       addLabel(s.x, s.y - 14, `pay ${(i === 0 ? MINUS : '+') + step}`, RED, 22);
       Snd.hit(nv);
-      if (nv === 0) { addLabel(e.x, e.y - 40, `0/${e.den} = 0`, '#0f7f8f', 24); killEnemy(e); }
+      if (nv === 0) { addLabel(e.x, e.y - 40, `0/${e.den} = 0`, '#0f7f8f', 24); stat('fracKills'); killEnemy(e); }
       return;
     }
     const d = e.den, nd = mul > 1 ? Math.trunc(Math.trunc(d / p) / p) : Math.trunc(d / p);
@@ -1091,6 +1115,7 @@
     t.prev = v; t.value = nv; t.change = 1; t.pop = 1; t.flash = 1; t.r = enemyRadius(t);
     addLabel(t.x, t.y - t.r - 16, `✎ ${fmt(v)}÷2`, RED, 24);
     Snd.tone(1200, 0.08, 'square', 0.04, -500);
+    stat('reds');
     if (nv === 0) killEnemy(t);
   }
 
@@ -1749,6 +1774,7 @@
     return 0;
   }
   function dropGear(x, y, sure) {
+    if (sure && S.endless && Math.random() < 0.5) return;   // sonsuz mod: kesin düşüşler de %50
     const type = ITEM_TYPES[randi(0, ITEM_TYPES.length - 1)].id, r = rollRarity();
     S.items.push({ x, y, type, r, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
     addPart('ring', x, y, 0, 0, 0.8, RARITY[r].color, 10, { grow: 60 + r * 15 });
@@ -1765,7 +1791,6 @@
     save.stats[k] = (save.stats[k] || 0) + n;
     achCheck();
   }
-  function achCheck() { /* başarım listesi aşağıda doldurulur */ }
 
   // ---------- yetenek ağacı ----------
   // Üç dal: Kalem (saldırı), Kapak (savunma ve hareket), Çanta (ganimet ve harita).
@@ -1813,7 +1838,7 @@
     if (!canBuySkill(n)) return false;
     save.sp -= skillCost(n, skLv(n.id));
     save.skills[n.id] = skLv(n.id) + 1;
-    writeSave();
+    writeSave(); achCheck();
     return true;
   }
   const resetPrice = () => 200 * ((save.resets || 0) + 1);
@@ -1854,7 +1879,7 @@
       if (d < 46) {
         it.dead = true;
         const R = RARITY[it.r];
-        addToBag(it.type, it.r); writeSave();
+        addToBag(it.type, it.r); writeSave(); stat('items');
         popup(S.px, S.py - 120, [
           { text: R.name, color: R.color, size: 22, font: NUM_FONT },
           { text: TYPE_BY[it.type].name, color: R.color, size: 30, font: NUM_FONT },
@@ -1868,16 +1893,19 @@
   }
 
   // ---------- bölüm akışı ----------
-  function startStage(s) {
+  // opts: { endless: true } sonsuz mod, { daily: kural } günlük meydan okuma
+  function startStage(s, opts = {}) {
     Snd.init();
     const pointer = S.pointer;
     S = newState();
     S.pointer = pointer; S.pointer.down = false;
-    S.stage = s; S.cfg = stageCfg(s);
+    S.endless = !!opts.endless; S.daily = opts.daily || null;
+    S.stage = s; S.cfg = S.endless ? endlessCfg(1).c : stageCfg(s);
     S.started = true;
     S.level = save.level; S.xp = save.xp; S.xpShown = save.xp / xpNeed(save.level);
     S.wlv = save.wlv.slice(); S.pendingLevels = save.pending || 0;
     applyGear();
+    if (S.daily) applyDailyRule(S.daily.rule);
     paper = S.cfg.world.paper; tint = S.cfg.world.tint;
     curWorld = worldOf(s);
     renderBackground();
@@ -1892,13 +1920,14 @@
   function syncProgress() {
     if (!S || !S.started) return;
     save.level = S.level; save.xp = Math.floor(S.xp * 100) / 100; save.wlv = S.wlv.slice(); save.pending = S.pendingLevels;
-    writeSave();
+    writeSave(); achCheck();
   }
 
   function stageClear() {
     syncProgress();
     setMode('clear');
     S.pointer.down = false; S.stick = null; S.aimTouch = null;
+    if (S.daily) { dailyClear(); return; }
     const s = S.stage, first = !save.cleared.includes(s);
     const money = Math.round(stageMoney(s) * moneyMul());
     if (first) { save.cleared.push(s); save.sp += 1; }
@@ -1909,6 +1938,7 @@
     $('clReward').innerHTML = `+${money} para${first ? '<br>+1 yetenek puanı' : ''}`;
     $('clTotals').textContent = `Toplam: ${save.money} para · ${save.sp} yetenek puanı`;
     $('btnNext').style.display = s < STAGES ? '' : 'none';
+    achCheck();
     Snd.win();
     burst(S.px, S.py - 40, 40, '#d6a400');
     setTimeout(() => { if (S.mode === 'clear') showOverlay('clear'); }, 1200);
@@ -2363,6 +2393,138 @@
     if (best) { SK.sel = best; Snd.select(); renderSkillInfo(); }
   });
 
+  // ---------- sonsuz mod ve günlük meydan okuma ----------
+  function startEndless() { startStage(1, { endless: true }); }
+  function retry() { if (S.endless) startEndless(); else if (S.daily) startDaily(); else startStage(S.stage); }
+  const DAILY_RULES = [
+    { rule: 'kahve', name: 'Kahve günü', txt: 'Bütün sayılar kahve lekeli doğar' },
+    { rule: 'asal', name: 'Asal günü', txt: 'Asal kombosu tek asalla başlar' },
+    { rule: 'bolme', name: 'Bölme günü', txt: '÷ 2 kat hızlı dolar, ama − ve + gücü yarıya iner' },
+    { rule: 'cetvel', name: 'Cetvel yağmuru', txt: 'Haritada çok daha fazla cetvel var' },
+    { rule: 'hizli', name: 'Hızlı sayılar', txt: 'Bütün sayılar %20 hızlı' },
+    { rule: 'kesir', name: 'Kesir günü', txt: 'Özel sayıların çoğu kesirli' },
+  ];
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // Günün tohumu tarihten gelir: herkes aynı gün aynı bölümü ve kuralı oynar
+  function dailyInfo() {
+    const key = dayKey(), rng = seeded(+key.replace(/-/g, '') * 2654435761);
+    const s = 8 + Math.floor(rng() * 33), R = DAILY_RULES[Math.floor(rng() * DAILY_RULES.length)];
+    const d = save.daily && save.daily.day === key ? save.daily : { day: key, done: false, best: 0 };
+    return { key, s, R, d };
+  }
+  function applyDailyRule(rule) {
+    if (rule === 'bolme') { S.gm.regen /= 2; S.gm.pm = 0.5; }
+    if (rule === 'cetvel') S.cfg.objR += 2;
+    if (rule === 'hizli') S.cfg.spd *= 1.2;
+    if (rule === 'kesir') S.cfg.special += 0.15;
+  }
+  function startDaily() { const I = dailyInfo(); startStage(I.s, { daily: I.R }); }
+  function showDaily() {
+    Snd.init();
+    setMode('daily');
+    const I = dailyInfo(), info = stageInfo(I.s);
+    $('dyDate').textContent = I.key;
+    $('dyCard').innerHTML = `<span class="dy-rule">${I.R.name}</span><span class="dy-txt">${I.R.txt}</span>` +
+      `<span class="dy-st">${info.world.name} · zorluk: bölüm ${I.s} · ${info.mod.name}</span>` +
+      `<span class="dy-rw">${I.d.done ? `✓ Bugün tamamlandı · en iyi süre ${I.d.best} sn` : 'Ödül: +1 yetenek puanı ve para (günde bir kez)'}</span>` +
+      `<span class="dy-st">Tamamlanan günlük: ${save.stats.daily || 0}</span>`;
+    showOverlay('daily');
+  }
+  function dailyClear() {
+    const I = dailyInfo(), first = !I.d.done, time = Math.round(S.time);
+    const money = Math.round(stageMoney(I.s) * moneyMul() * (first ? 1 : 0.25));
+    save.daily = { day: I.key, done: true, best: I.d.best ? Math.min(I.d.best, time) : time };
+    save.money += money;
+    if (first) { save.sp += 1; stat('daily'); }
+    writeSave();
+    $('clTitle').textContent = 'Günlük tamam!';
+    $('clReward').innerHTML = `+${money} para${first ? '<br>+1 yetenek puanı' : ''}`;
+    $('clTotals').textContent = `Süre: ${time} sn · bugünkü en iyi: ${save.daily.best} sn`;
+    $('btnNext').style.display = 'none';
+    Snd.win();
+    burst(S.px, S.py - 40, 40, '#d6a400');
+    setTimeout(() => { if (S.mode === 'clear') showOverlay('clear'); }, 1200);
+  }
+
+  // ---------- başarımlar ----------
+  // val(): ilerleme; goal: hedef. Ödül: para, yetenek puanı (toplam 8) ya da eşya.
+  const st_ = k => save.stats[k] || 0;
+  const ACH = [
+    { id: 'sil1', name: 'İlk silgi', desc: 'Bir sayıyı sıfırla', goal: 1, val: () => st_('kills'), rw: { money: 20 } },
+    { id: 'sil100', name: 'Silgi tozu', desc: '100 sayı sil', goal: 100, val: () => st_('kills'), rw: { money: 100 } },
+    { id: 'sil1000', name: 'Defter temizliği', desc: '1000 sayı sil', goal: 1000, val: () => st_('kills'), rw: { sp: 1 } },
+    { id: 'sil5000', name: 'Silgi ustası', desc: '5000 sayı sil', goal: 5000, val: () => st_('kills'), rw: { item: ['not_xp', 4] } },
+    { id: 'boss1', name: 'İlk boss', desc: 'Bir silgi bossunu yen', goal: 1, val: () => st_('bossKills'), rw: { money: 50 } },
+    { id: 'boss25', name: 'Silgi avcısı', desc: '25 boss yen', goal: 25, val: () => st_('bossKills'), rw: { sp: 1 } },
+    { id: 'asal5', name: 'Asal zinciri', desc: 'Asal kombosunu ×5 yap', goal: 5, val: () => st_('primeMax'), rw: { item: ['not_kombo', 3] } },
+    { id: 'kombo10', name: 'Tek mi çift mi', desc: '10 tek/çift kombosu tamamla', goal: 10, val: () => st_('combos'), rw: { money: 150 } },
+    { id: 'tanimsiz1', name: 'Sıfıra bölünmez!', desc: 'Bir paydayı sıfırla', goal: 1, val: () => st_('undef'), rw: { money: 50 } },
+    { id: 'tanimsiz20', name: 'Tanımsız uzmanı', desc: '20 paydayı sıfırla', goal: 20, val: () => st_('undef'), rw: { item: ['not_boss', 3] } },
+    { id: 'kesir50', name: 'Kesir avcısı', desc: '50 kesirli sayıyı payından sil', goal: 50, val: () => st_('fracKills'), rw: { money: 150 } },
+    { id: 'fakt30', name: 'Ünlem!', desc: '30 faktöriyel aç', goal: 30, val: () => st_('factOpen'), rw: { money: 100 } },
+    { id: 'calc1', name: 'Hesap kitap', desc: 'Bir hesap makinesi at', goal: 1, val: () => st_('calcs'), rw: { money: 30 } },
+    { id: 'calc100', name: 'Hesap bombacısı', desc: 'Hesap makinesiyle 100 sayı sil', goal: 100, val: () => st_('calcKills'), rw: { item: ['cep', 4] } },
+    { id: 'kirmizi50', name: 'Kırmızı kalem', desc: 'Kırmızı kalemle 50 sayı böl', goal: 50, val: () => st_('reds'), rw: { money: 100 } },
+    { id: 'birlesik1', name: 'Beşi bir yerde', desc: 'Bir birleştirme yap', goal: 1, val: () => st_('merges'), rw: { money: 50 } },
+    { id: 'birlesik10', name: 'Simyacı', desc: '10 birleştirme yap', goal: 10, val: () => st_('merges'), rw: { sp: 1 } },
+    { id: 'set', name: 'Takım elbise', desc: 'Bir seti tamamla', goal: 1, val: () => (activeSet() ? 1 : 0), rw: { money: 100 } },
+    { id: 'esya50', name: 'Kalemlik dolu', desc: '50 eşya topla', goal: 50, val: () => st_('items'), rw: { money: 150 } },
+    { id: 'bolum10', name: 'İlk sayfa', desc: '10 bölüm geç', goal: 10, val: () => save.cleared.length, rw: { money: 200 } },
+    { id: 'bolum50', name: 'Yarım defter', desc: '50 bölüm geç', goal: 50, val: () => save.cleared.length, rw: { sp: 1 } },
+    { id: 'bolum100', name: 'Defter bitti', desc: '100 bölümün hepsini geç', goal: 100, val: () => save.cleared.length, rw: { sp: 1, item: ['grafik', 6] } },
+    { id: 'sv10', name: 'Çalışkan', desc: 'Seviye 10 ol', goal: 10, val: () => save.level, rw: { money: 100 } },
+    { id: 'sv30', name: 'Sınıf birincisi', desc: 'Seviye 30 ol', goal: 30, val: () => save.level, rw: { sp: 1 } },
+    { id: 'yetenek1', name: 'Yeni yetenek', desc: 'Bir yetenek aç', goal: 1, val: () => spentSP(), rw: { money: 30 } },
+    { id: 'imza', name: 'İmza', desc: 'Bir imza yetenek aç', goal: 1, val: () => SKILLS.filter(n => n.sig && skLv(n.id)).length, rw: { money: 300 } },
+    { id: 'sonsuz10', name: 'Sonsuz yolda', desc: 'Sonsuz modda 10. dalgaya ulaş', goal: 10, val: () => save.endlessWave, rw: { money: 100 } },
+    { id: 'sonsuz30', name: 'Dayanıklı', desc: 'Sonsuz modda 30. dalgaya ulaş', goal: 30, val: () => save.endlessWave, rw: { sp: 1 } },
+    { id: 'sonsuz50', name: 'Sonsuzluk', desc: 'Sonsuz modda 50. dalgaya ulaş', goal: 50, val: () => save.endlessWave, rw: { item: ['grafik', 5] } },
+    { id: 'gunluk1', name: 'Günaydın', desc: 'Bir günlük meydan okuma tamamla', goal: 1, val: () => st_('daily'), rw: { money: 100 } },
+    { id: 'gunluk7', name: 'Bir hafta', desc: '7 günlük meydan okuma tamamla', goal: 7, val: () => st_('daily'), rw: { sp: 1 } },
+    { id: 'atilma100', name: 'Fırtına', desc: '100 kez atıl', goal: 100, val: () => st_('dashes'), rw: { money: 100 } },
+    { id: 'kopya', name: 'Kopya çeken', desc: 'Kopya kâğıdıyla diril', goal: 1, val: () => st_('revives'), rw: { money: 100 } },
+  ];
+  const rwText = rw => [rw.sp ? `+${rw.sp} yetenek puanı` : '', rw.money ? `+${rw.money} para` : '', rw.item ? `${RARITY[rw.item[1]].name} ${TYPE_BY[rw.item[0]].name}` : ''].filter(Boolean).join(' · ');
+  function statMax(k, v) { if (v > st_(k)) { save.stats[k] = v; achCheck(); } }
+  let achQueue = [], achShowing = false;
+  function achCheck() {
+    if (!save.ach) save.ach = {};
+    let got = false;
+    for (const A of ACH) {
+      if (save.ach[A.id] || A.val() < A.goal) continue;
+      save.ach[A.id] = Date.now(); got = true;
+      if (A.rw.money) save.money += A.rw.money;
+      if (A.rw.sp) save.sp += A.rw.sp;
+      if (A.rw.item) addToBag(A.rw.item[0], A.rw.item[1]);
+      achQueue.push(A);
+    }
+    if (got) { writeSave(); showAchToast(); }
+  }
+  function showAchToast() {
+    if (achShowing || !achQueue.length) return;
+    const A = achQueue.shift(), el = $('achToast');
+    achShowing = true;
+    el.innerHTML = `<span class="t">Başarım!</span><span class="n">${A.name}</span><span class="r">${rwText(A.rw)}</span>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    Snd.win();
+    setTimeout(() => { el.classList.remove('show'); achShowing = false; setTimeout(showAchToast, 300); }, 2600);
+  }
+  let achBack = null;
+  function showAch(back) {
+    if (back) achBack = back;
+    setMode('ach');
+    const done = ACH.filter(A => save.ach[A.id]).length;
+    $('achSum').textContent = `${done}/${ACH.length} başarım`;
+    $('achList').innerHTML = ACH.map(A => {
+      const ok = !!save.ach[A.id], v = Math.min(A.goal, A.val());
+      return `<div class="ach${ok ? ' ok' : ''}"><span class="ck">${ok ? '✓' : ''}</span><span class="bd"><span class="nm">${A.name}</span>` +
+        `<span class="ds">${A.desc}${!ok && A.goal > 1 ? ` · ${v}/${A.goal}` : ''}</span>` +
+        (!ok && A.goal > 1 ? `<span class="bar"><i style="width:${Math.round(v / A.goal * 100)}%"></i></span>` : '') +
+        `</span><span class="rw">${rwText(A.rw)}</span></div>`;
+    }).join('');
+    showOverlay('ach');
+  }
+
   function pauseGame() { if (S.mode !== 'play') return; syncProgress(); setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
   function resumeGame() { if (S.mode !== 'pause') return; Snd.init(); setMode('play'); showOverlay(null); }
   function toMenu() {
@@ -2381,6 +2543,7 @@
       burst(S.px, S.py - 30, 30, '#c98a00');
       popup(S.px, S.py - 120, [{ text: 'Kopya kâğıdı!', color: '#c98a00', size: 34, font: NUM_FONT }, { text: 'Yarım canla dirildin', color: INK, size: 20, font: UI_FONT }], 1.8);
       Snd.win();
+      stat('revives');
       return;
     }
     gameOver();
@@ -2390,16 +2553,24 @@
     syncProgress();
     setMode('over');
     S.pointer.down = false; S.stick = null; S.aimTouch = null; S.quiz = null;
-    // bölüm ilerlemesine göre para: geçilen dalga oranında
     const cleared = Math.max(0, S.wave - 1);
-    const money = Math.floor(stageMoney(S.stage) * cleared / WAVES * moneyMul());
+    let money;
+    if (S.endless) {
+      // sonsuz mod: skor = RP, her geçilen dalga 5 para
+      money = Math.floor(5 * cleared * moneyMul());
+      const best = S.rp > save.endlessBest;
+      if (best) save.endlessBest = S.rp;
+      $('ovSub').textContent = `Sonsuz mod · Dalga ${S.wave} · Skor ${S.rp} RP`;
+      $('ovBest').textContent = best ? `Yeni rekor! · Toplam: ${save.money + money} para` : `Rekor: ${save.endlessBest} RP · en uzun dalga ${save.endlessWave} · Toplam: ${save.money + money} para`;
+    } else {
+      // bölüm ilerlemesine göre para: geçilen dalga oranında
+      money = Math.floor(stageMoney(S.stage) * cleared / WAVES * moneyMul());
+      $('ovSub').textContent = `${S.daily ? 'Günlük meydan okuma' : `Bölüm ${S.stage}`} · Dalga ${S.wave}/${WAVES} · Seviye ${S.level}`;
+      $('ovBest').textContent = `Toplam: ${save.money + money} para`;
+    }
     save.money += money;
     writeSave();
-    $('ovStage').textContent = S.stage;
-    $('ovWave').textContent = S.wave;
-    $('ovLevel').textContent = S.level;
     $('ovRp').textContent = `+${money}`;
-    $('ovBest').textContent = `Toplam: ${save.money} para`;
     setTimeout(() => { if (S.mode === 'over') showOverlay('over'); }, 900);
   }
 
@@ -2407,6 +2578,7 @@
   function update(dt) {
     if (S.mode !== 'play') return;
     updatePlayer(dt);
+    S.time += dt;
 
     S.fireCD -= dt;
     const firing = (S.pointer.down && S.pointer.mouse) || S.keyFire || !!S.aimTouch;
@@ -2454,7 +2626,7 @@
         S.bullets.length = 0;
         S.fires.length = 0; S.burnT = 0;
         syncProgress();
-        if (S.wave >= WAVES) { stageClear(); return; }
+        if (!S.endless && S.wave >= WAVES) { stageClear(); return; }
         S.nextWaveT = 2.2;
         const bonus = S.wave * 10, heal = Math.min((isBossWave(S.wave) ? 30 : 10) + S.gm.waveHeal, S.maxHp - S.hp);
         S.rp += bonus; S.rpPop = 1;
@@ -2490,6 +2662,7 @@
     S.dashT = DASH_TIME; S.dashCD = DASH_CD;
     Snd.dash();
     burst(S.px, S.py - 20, 8, '#2f6fd1');
+    stat('dashes');
   }
 
   function updatePlayer(dt) {
@@ -3278,8 +3451,8 @@
   }
 
   function drawCombo() {
-    if (S.prime >= PRIME_START) {
-      const txt = S.prime > PRIME_START ? `Asal sayı kombosu ×${S.prime - PRIME_START}` : 'Asal sayı kombosu';
+    if (S.prime >= primeStart()) {
+      const txt = S.prime > primeStart() ? `Asal sayı kombosu ×${S.prime - primeStart()}` : 'Asal sayı kombosu';
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
       ctx.font = `22px ${NUM_FONT}`; ctx.lineWidth = 5; ctx.strokeStyle = PAPER;
@@ -3842,13 +4015,13 @@
     if (bf.length) { ctx.textAlign = 'center'; ctx.font = `16px ${UI_FONT}`; ctx.fillStyle = '#2f6fd1'; ctx.fillText(bf.join('   '), W / 2, 92); }
     // bölüm + dalga
     ctx.textAlign = 'right';
-    drawText(`Bölüm ${S.stage}`, W - 24, 46, 30, S.stage % PER_WORLD === 0 ? RED : INK, UI_FONT, boil + 9);
+    drawText(S.endless ? 'Sonsuz' : S.daily ? 'Günlük' : `Bölüm ${S.stage}`, W - 24, 46, 30, S.endless || S.daily ? '#7a4bd8' : S.stage % PER_WORLD === 0 ? RED : INK, UI_FONT, boil + 9);
     const left = Math.max(0, S.waveTotal - S.resolved);
     const boss = isBossWave(S.wave);
     ctx.font = `20px ${UI_FONT}`; ctx.fillStyle = boss ? '#e0407a' : INK;
     const timed = S.waveActive && S.waveTime > 0;
     const tLeft = Math.max(0, Math.ceil(S.waveLeft));
-    ctx.fillText(`Dalga ${Math.max(1, S.wave)}/${WAVES}${boss ? ' · BOSS' : ` · ${left} kaldı`}`, W - 24 - (timed ? 58 : 0), 76);
+    ctx.fillText(`Dalga ${Math.max(1, S.wave)}${S.endless ? '' : '/' + WAVES}${boss ? ' · BOSS' : ` · ${left} kaldı`}`, W - 24 - (timed ? 58 : 0), 76);
     if (timed) {
       const urgent = tLeft <= 5;
       ctx.font = `${urgent ? 24 : 20}px ${NUM_FONT}`; ctx.fillStyle = urgent && Math.floor(clock * 4) % 2 ? RED : (urgent ? '#e0453a' : '#0f7f8f');
@@ -3950,7 +4123,7 @@
     }
   }
 
-  const MENU_MODES = ['menu', 'stages', 'gear', 'shop', 'skills', 'ach'];
+  const MENU_MODES = ['menu', 'stages', 'gear', 'shop', 'skills', 'ach', 'daily'];
   function render() {
     const boil = Math.floor(clock * 9);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -4416,7 +4589,7 @@
     } else if (S.mode === 'pause' && (e.key === 'Escape' || e.code === 'KeyP')) resumeGame();
     else if (S.mode === 'menu' && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startGame(); }
     else if (S.mode === 'gear' && gearStage && e.key === 'Enter') { e.preventDefault(); startStage(gearStage); }
-    else if (S.mode === 'over' && $('over').classList.contains('show') && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startStage(S.stage); }
+    else if (S.mode === 'over' && $('over').classList.contains('show') && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); retry(); }
   });
   window.addEventListener('keyup', e => {
     if (MOVE_KEYS[e.code]) S.keys[MOVE_KEYS[e.code]] = false;
@@ -4433,7 +4606,7 @@
   btnMute.addEventListener('click', () => { Snd.muted = !Snd.muted; localStorage.setItem('sm_muted', Snd.muted ? '1' : '0'); syncMute(); });
   $('btnPause').addEventListener('click', pauseGame);
   $('btnStart').addEventListener('click', startGame);
-  $('btnRetry').addEventListener('click', () => startStage(S.stage));
+  $('btnRetry').addEventListener('click', retry);
   $('btnOverStages').addEventListener('click', startGame);
   $('btnNext').addEventListener('click', () => showGear(Math.min(STAGES, S.stage + 1)));
   $('btnGearGo').addEventListener('click', () => { if (gearStage) startStage(gearStage); });
@@ -4452,6 +4625,12 @@
     SK.erase = { t: 0 };
   });
   $('btnClearStages').addEventListener('click', startGame);
+  $('btnMenuEndless').addEventListener('click', startEndless);
+  $('btnMenuDaily').addEventListener('click', showDaily);
+  $('btnMenuAch').addEventListener('click', () => { Snd.init(); showAch(toMenu); });
+  $('btnDailyGo').addEventListener('click', startDaily);
+  $('btnDailyBack').addEventListener('click', toMenu);
+  $('btnAchBack').addEventListener('click', () => (achBack || toMenu)());
   $('btnMenuSkills').addEventListener('click', () => { Snd.init(); showSkills(toMenu); });
   $('btnStagesSkills').addEventListener('click', () => showSkills(showStages));
   $('btnClearSkills').addEventListener('click', () => showSkills(() => showGear(Math.min(STAGES, S.stage + 1))));
@@ -4468,6 +4647,7 @@
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
       get S() { return S; }, get save() { return save; }, damagePlayer, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, ITEM_TYPES, RARITY, gearMods, showGear, showShop, shopStock, addToBag, rollRarity, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, syncProgress, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      startEndless, startDaily, showDaily, showAch, achCheck, ACH, gameOver, dailyInfo, endlessCfg, startWave,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }
