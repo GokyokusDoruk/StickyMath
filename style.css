@@ -259,10 +259,10 @@ button.big {
 #gear, #shop { justify-content: flex-start; padding: calc(var(--s) * 22px) calc(var(--s) * 20px); gap: calc(var(--s) * 8px); }
 #gear h2, #shop h2 { margin: 0; font-size: calc(var(--s) * 44px); }
 .gear-money { font-size: calc(var(--s) * 22px); color: #a07400; }
-.gear-slots { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--s) * 8px); width: 100%; }
+.gear-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: calc(var(--s) * 7px); width: 100%; }
 button.slot {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  min-height: calc(var(--s) * 96px); padding: calc(var(--s) * 4px);
+  min-height: calc(var(--s) * 84px); padding: calc(var(--s) * 3px);
   font-size: calc(var(--s) * 14px); line-height: 1.1; border-style: dashed;
 }
 button.slot.full { border-style: solid; border-width: 4px; }
@@ -338,3 +338,55 @@ button.sk-buy[disabled] { background: #e4dccb; opacity: .6; cursor: default; tra
 .shop-reset { display: flex; align-items: center; gap: calc(var(--s) * 10px); font-size: calc(var(--s) * 16px); opacity: .9; }
 .shop-reset button { font-size: calc(var(--s) * 18px); }
 .shop-reset button[disabled] { opacity: .45; cursor: default; transform: none; }
+
+/* çanta: kalem kutusu + mantar pano */
+.pencil-case {
+  position: relative; width: 100%; background: #2f6fd1; border: 3px solid #1f1d1b;
+  border-radius: calc(var(--s) * 22px) calc(var(--s) * 22px) calc(var(--s) * 14px) calc(var(--s) * 14px);
+  padding: calc(var(--s) * 16px) calc(var(--s) * 8px) calc(var(--s) * 8px);
+  box-shadow: inset 0 calc(var(--s) * -5px) 0 rgba(0, 0, 0, .18), calc(var(--s) * 3px) calc(var(--s) * 4px) 0 rgba(31, 29, 27, .18);
+}
+.pencil-case .zip {
+  position: absolute; left: calc(var(--s) * 18px); right: calc(var(--s) * 18px); top: calc(var(--s) * 6px); height: calc(var(--s) * 5px);
+  background: repeating-linear-gradient(90deg, #d9dde3 0 calc(var(--s) * 4px), #6b7380 calc(var(--s) * 4px) calc(var(--s) * 7px));
+  border-radius: 3px;
+}
+.pencil-case .zip::after {
+  content: ''; position: absolute; right: calc(var(--s) * -6px); top: calc(var(--s) * -4px);
+  width: calc(var(--s) * 10px); height: calc(var(--s) * 16px); background: #c9ced6; border: 2px solid #1f1d1b; border-radius: 3px;
+}
+.pencil-case button.slot { background: #fbf8f1; }
+.pencil-case button.slot.sel { background: #fff3b0; }
+.pencil-case button.slot.calcslot { background: #e9edf2; }
+.slot .ic { font-size: 2em; line-height: 1; opacity: .45; }
+.slot .nm2 { font-size: calc(var(--s) * 13px); line-height: 1.05; }
+.cork {
+  width: 100%; border: calc(var(--s) * 6px) solid #8a5a2b; border-radius: calc(var(--s) * 6px);
+  background: #c99a5b radial-gradient(rgba(90, 55, 20, .35) 1px, transparent 1.5px) 0 0 / calc(var(--s) * 9px) calc(var(--s) * 9px);
+  padding: calc(var(--s) * 8px) calc(var(--s) * 10px);
+}
+.gear-notes { display: grid; grid-template-columns: repeat(3, 1fr); gap: calc(var(--s) * 12px); }
+button.pin-note {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0;
+  min-height: calc(var(--s) * 74px); padding: calc(var(--s) * 8px) calc(var(--s) * 4px) calc(var(--s) * 4px);
+  background: #fff6c7; border: 2px solid rgba(31, 29, 27, .25); border-radius: 2px calc(var(--s) * 2px) calc(var(--s) * 14px) 2px;
+  transform: rotate(var(--rot)); box-shadow: calc(var(--s) * 3px) calc(var(--s) * 4px) 0 rgba(0, 0, 0, .25);
+  font-size: calc(var(--s) * 12px); line-height: 1.05;
+}
+button.pin-note:hover { transform: rotate(0deg) scale(1.05); }
+button.pin-note.empty { background: rgba(251, 248, 241, .55); border-style: dashed; box-shadow: none; }
+button.pin-note.sel { outline: 3px solid #ffe066; }
+.pin-note .tape { position: absolute; top: calc(var(--s) * -8px); width: calc(var(--s) * 34px); height: calc(var(--s) * 12px); background: rgba(225, 220, 200, .85); transform: rotate(-4deg); }
+.pin-note .sym { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 24px); }
+.pin-note .rar { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 11px); }
+.pin-note .fx { font-size: calc(var(--s) * 12px); }
+.gear-set { font-size: calc(var(--s) * 15px); color: #8a6a00; line-height: 1.15; }
+.gear-set.on { color: #2f9a6a; }
+.gear-set b { font-family: "Permanent Marker", cursive; font-weight: 400; }
+.gear-msg { font-size: calc(var(--s) * 16px); color: #d43a2f; min-height: 0; }
+.gear-msg:empty { display: none; }
+.gcard.note { background: var(--note); }
+.gcard.flash { animation: flash 1s ease-out; }
+@keyframes flash { 0% { transform: scale(1.12); box-shadow: 0 0 0 calc(var(--s) * 8px) #ffe066; } 100% { transform: none; box-shadow: none; } }
+.gcard button.merge { grid-column: 1 / -1; font-size: calc(var(--s) * 14px); padding: calc(var(--s) * 2px) 0; background: #d8c2ff; }
+.gcard .in i { color: #8a6a00; }
