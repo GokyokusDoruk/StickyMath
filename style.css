@@ -393,8 +393,9 @@ button.pin-note.sel { outline: 3px solid #ffe066; }
 
 /* ana menü düğme sıraları */
 .menu-row { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--s) * 8px); }
-.menu-row button { font-size: calc(var(--s) * 22px); padding: calc(var(--s) * 3px) calc(var(--s) * 16px); }
-#menu { gap: calc(var(--s) * 10px); }
+.menu-row { gap: calc(var(--s) * 6px); }
+.menu-row button { font-size: calc(var(--s) * 21px); padding: calc(var(--s) * 3px) calc(var(--s) * 12px); }
+#menu { gap: calc(var(--s) * 8px); padding-top: calc(var(--s) * 20px); padding-bottom: calc(var(--s) * 125px); }
 
 /* günlük meydan okuma */
 .daily-card {
