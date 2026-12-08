@@ -77,13 +77,13 @@
     { name: 'Çizgili Sayfa', paper: 'lined', tint: null, feat: {} },
     { name: 'Kareli Sayfa', paper: 'grid', tint: 'rgba(170,215,255,0.14)', feat: { coffee: 3, flip: 2 } },
     { name: 'Mutlak Vadi', paper: 'dotted', tint: 'rgba(255,225,190,0.22)', feat: { abs: 5 } },
-    { name: 'Üs Ormanı', paper: 'legal', tint: null, feat: { pow: 5 } },
+    { name: 'Üs Ormanı', paper: 'legal', tint: null, feat: { pow: 5, fact: 4 } },
     { name: 'Şifacı Kampı', paper: 'plain', tint: 'rgba(190,240,200,0.2)', feat: { heal: 4 } },
-    { name: 'Değişken Çarşısı', paper: 'grid', tint: 'rgba(255,190,225,0.16)', feat: { flip: 5, grow: 4 } },
+    { name: 'Değişken Çarşısı', paper: 'grid', tint: 'rgba(255,190,225,0.16)', feat: { flip: 5, grow: 4, frac: 4 } },
     { name: 'Tuzak Bahçesi', paper: 'dotted', tint: 'rgba(200,190,255,0.2)', feat: { coffee: 2 }, zeros: 3 },
     { name: 'Cetvel Çölü', paper: 'legal', tint: 'rgba(255,200,140,0.18)', feat: { grow: 2 }, objR: 2 },
     { name: 'Zımba Fabrikası', paper: 'plain', tint: 'rgba(190,200,215,0.28)', feat: { heal: 2, abs: 2 }, objS: 0.3, objC: 0.25 },
-    { name: 'Silgi Kalesi', paper: 'lined', tint: 'rgba(255,170,190,0.18)', feat: { coffee: 2, abs: 2, pow: 2, heal: 2, flip: 2, grow: 2 }, zeros: 1, objR: 1, objS: 0.15 },
+    { name: 'Silgi Kalesi', paper: 'lined', tint: 'rgba(255,170,190,0.18)', feat: { coffee: 2, abs: 2, pow: 2, heal: 2, flip: 2, grow: 2, frac: 2, fact: 2 }, zeros: 1, objR: 1, objS: 0.15 },
   ];
   // Dünyanın içindeki 10 bölümün her birinin kendi çarpanı var: 100 bölümün hepsi ayrı bir karışım.
   const STAGE_MODS = [
@@ -397,6 +397,8 @@
         add('grow', s >= 3 || (s === 2 && w >= 6));
         add('abs', s >= 3 || (s === 2 && w >= 6));
         add('pow', s >= 4 || (s === 3 && w >= 6));
+        add('frac', s >= 12);
+        add('fact', s >= 14);
         add('heal', (s >= 5 || (s === 4 && w >= 6)) && healers < 1 + Math.floor(s / 20) + (c.world.feat.heal ? 2 : 0));
         if (pool.length) kind = pool[randi(0, pool.length - 1)];
         if (kind === 'heal') healers++;
@@ -482,6 +484,8 @@
     coffee: ['Kahve lekesi', 'Leke kuruyunca sayı görünür'],
     flip: ['± Değişken sayı', '2 sn artı, 2 sn eksi'],
     grow: ['Büyüyen sayı', 'Bekledikçe sıfırdan uzaklaşır'],
+    frac: ['Kesirli sayı', '± payı, ÷ paydayı vurur. Payda 0: TANIMSIZ!'],
+    fact: ['Faktöriyel', 'Vurunca açılır: 3! = 6'],
   };
 
   // Kalabalığın ortası: rastgele bir düşmanın yanı
@@ -509,6 +513,15 @@
     else if (q.kind === 'coffee') e = spawnEnemy(q.v, null, { coffee: 10 });
     else if (q.kind === 'grow') e = spawnEnemy(q.v, null, { grow: true, growT: GROW_START, growAge: 0, growPulse: 0 });
     else if (q.kind === 'flip') e = spawnEnemy(Math.abs(q.v), null, { flip: true, flipT: FLIP_TIME, flipAnim: 0 });
+    else if (q.kind === 'frac') {
+      // pay: dalganın sayısı kadar; payda 2..9
+      const den = randi(2, Math.min(9, 4 + Math.floor(S.stage / 15)));
+      e = spawnEnemy(sg * Math.max(1, Math.abs(q.v)), null, { den, den0: den });
+      e.xpVal = xpFor(e.value * den);
+    } else if (q.kind === 'fact') {
+      const n = randi(2, S.stage >= 20 ? 4 : 3);
+      e = spawnEnemy(sg * n, null, { fact: n });
+    }
     else e = spawnEnemy(q.v);
     if (e.heal) e.spd = Math.min(45, (16 + S.wave) * S.cfg.spd);
     if (e.trap) e.spd = 14;
@@ -527,6 +540,8 @@
   const powBase = e => (e.value < 0 ? MINUS : '') + e.base;
   function enemyRadius(e) {
     if (e.boss) return e.r;
+    if (e.den != null) return 26 + Math.max(fmt(e.value).length, String(e.den).length) * 9;
+    if (e.fact) return radiusFor(e.value) + 8;
     if (e.base && e.exp) return 22 + powBase(e).length * 10 + 8;
     if (e.armor > 0) return 30 + absText(e).length * 10;
     return radiusFor(e.value);
@@ -686,15 +701,90 @@
 
   // Değeri sıfıra doğru `amt` kadar götürür (pergel çemberi). Zırhı ve üssü önce bozar.
   function nudge(e, amt) {
-    if (e.dead || e.trap || e.write < 1) return;
+    if (e.dead || e.trap || e.undef || e.write < 1) return;
     if (e.paint) amt *= 2;
     if (e.armor > 0) { breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, 0); return; }
+    if (e.fact) { openFact(e); return; }
+    if (e.undef) return;
     const v = e.value, nv = Math.abs(v) <= amt ? 0 : v - Math.sign(v) * amt;
     e.prev = v; e.value = nv; e.change = 1; e.pop = e.boss ? 0.4 : 0.8; e.flash = 1;
     e.r = enemyRadius(e);
     addLabel(e.x, e.y - 30, `${fmt(v)}→${fmt(nv)}`, '#0f7f8f', 20);
     if (nv === 0) killEnemy(e);
+  }
+
+  // Faktöriyel açılır: n! değerine dönüşür (o vuruş hasar vermez)
+  const factorial = n => (n <= 1 ? 1 : n * factorial(n - 1));
+  function openFact(e) {
+    const n = e.fact, sg = Math.sign(e.value) || 1, f = sg * factorial(n);
+    e.fact = null; e.prev = e.value; e.value = f; e.v0 = f; e.change = 1; e.pop = 1; e.flash = 0.6;
+    e.r = enemyRadius(e);
+    addLabel(e.x, e.y - e.r - 10, `${n}! = ${factorial(n)}`, '#0f7f8f', 26);
+    burst(e.x, e.y, 8, '#0f7f8f');
+    Snd.mark();
+  }
+
+  // Kesirli sayı: − ve + payı sıfıra yaklaştırır (pay 0 = ölür), ÷ paydayı böler (payda 0 = TANIMSIZ!)
+  function fracHit(e, i, p, mul, s) {
+    const v = e.value;
+    if (i < 2) {
+      const step = p * mul;
+      let nv = i === 0 ? v - step : v + step;
+      if ((v > 0 && nv < 0) || (v < 0 && nv > 0)) nv = 0;
+      e.prev = v; e.value = nv; e.change = 1; e.pop = 1; e.flash = 1; e.r = enemyRadius(e);
+      addLabel(s.x, s.y - 14, `pay ${(i === 0 ? MINUS : '+') + step}`, RED, 22);
+      Snd.hit(nv);
+      if (nv === 0) { addLabel(e.x, e.y - 40, `0/${e.den} = 0`, '#0f7f8f', 24); killEnemy(e); }
+      return;
+    }
+    const d = e.den, nd = mul > 1 ? Math.trunc(Math.trunc(d / p) / p) : Math.trunc(d / p);
+    e.den = nd; e.pop = 1; e.flash = 1; e.r = enemyRadius(e);
+    addLabel(s.x, s.y - 14, `payda ÷${p}`, RED, 22);
+    Snd.hit(nd);
+    if (nd === 0) undefine(e);
+    else if (nd === 1) {
+      // n/1 = n: düz sayıya dönüşür
+      e.den = null; e.change = 1; e.prev = v; e.r = enemyRadius(e);
+      addLabel(e.x, e.y - 40, `${fmt(v)}/1 = ${fmt(v)}`, '#0f7f8f', 24);
+    }
+  }
+  // Payda sıfır: sayı tanımsız olur, oyuncuya koşar, durur, 2 sn sonra patlar
+  const UNDEF_RUN = 2.5, UNDEF_ARM = 2, UNDEF_R = 130;
+  function undefine(e) {
+    e.undef = { phase: 'run', t: 0 }; e.den = 0;
+    e.chain = null; e.slowT = 0;
+    popup(e.x, e.y - 70, [{ text: 'TANIMSIZ!', color: '#8e44d8', size: 36, font: NUM_FONT }, { text: `${fmt(e.value)}/0 · kaç!`, color: INK, size: 20, font: UI_FONT }], 1.4);
+    burst(e.x, e.y, 14, '#8e44d8');
+    S.shake = Math.max(S.shake, 8);
+    Snd.wrong();
+    stat('undef');
+  }
+  function updateUndef(e, dt) {
+    const U = e.undef, cx = S.px, cy = S.py - 20, dx = cx - e.x, dy = cy - e.y, d = Math.hypot(dx, dy) || 1;
+    U.t += dt;
+    if (U.phase === 'run') {
+      const sp = Math.max(150, e.spd * 2.4);
+      e.vx += (dx / d * sp - e.vx) * Math.min(1, dt * 5); e.vy += (dy / d * sp - e.vy) * Math.min(1, dt * 5);
+      if (Math.random() < dt * 20) addPart('dot', e.x + rand(-12, 12), e.y + rand(-12, 12), rand(-40, 40), rand(-40, 40), 0.3, '#8e44d8', 3);
+      if (U.t >= UNDEF_RUN || d < 90) { U.phase = 'arm'; U.t = 0; }
+    } else {
+      e.vx *= Math.pow(0.02, dt); e.vy *= Math.pow(0.02, dt);
+      const beat = Math.floor(U.t * (4 + U.t * 6));
+      if (beat !== U.beat) { U.beat = beat; Snd.tone(900 + U.t * 300, 0.04, 'square', 0.035); }
+      if (U.t >= UNDEF_ARM) undefBoom(e);
+    }
+  }
+  function undefBoom(e) {
+    S.shake = Math.max(S.shake, 18);
+    Snd.noise(0.45, 0.12, 500); Snd.tone(90, 0.35, 'sawtooth', 0.08, -40);
+    addPart('ring', e.x, e.y, 0, 0, 0.5, '#8e44d8', 10, { grow: UNDEF_R });
+    for (let k = 0; k < 6; k++) { const a = rand(0, Math.PI * 2); addPart('label', e.x, e.y, Math.cos(a) * 170, Math.sin(a) * 170, 0.6, '#8e44d8', 22, { text: ['∞', '?', '/0', '#'][k % 4] }); }
+    if (Math.hypot(S.px - e.x, S.py - 20 - e.y) < UNDEF_R + 20) { S.iframes = 0; damagePlayer(Math.round(18 * S.cfg.dmg)); }
+    const amt = 8 + Math.round(S.stage * 0.2);
+    for (const n of S.enemies.slice()) if (n !== e && !n.dead && Math.hypot(n.x - e.x, n.y - e.y) < UNDEF_R + n.r * 0.4) nudge(n, amt);
+    e.undef = null;
+    if (!e.dead) killEnemy(e);
   }
 
   function breakArmor(e) {
@@ -735,6 +825,8 @@
     }
     if (e.armor > 0) { addLabel(s.x, s.y - 14, wLabel(i, S.wlv[i]), '#8a8580', 20); breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, dir); return; }
+    if (e.fact) { openFact(e); return; }
+    if (e.den != null) { fracHit(e, i, p, e.paint ? 2 : 1, s); if (g.paint && s.color) e.paint = s.color; return; }
     const v = e.value;
     // boyalı sayı 2× hasar alır
     let mul = e.paint ? 2 : 1;
@@ -782,7 +874,7 @@
     addPart('ring', src.x, src.y, 0, 0, 0.4, col, 10, { grow: SPLASH_R - 10 });
     for (let k = 0; k < 16; k++) { const a = rand(0, Math.PI * 2), sp = rand(120, 300); addPart('dot', src.x, src.y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.6), col, rand(2.5, 5)); }
     for (const n of S.enemies.slice()) {
-      if (n === src || n.dead || n.boss || n.trap || n.armor > 0 || (n.base && n.exp) || n.write < 1) continue;
+      if (n === src || n.dead || n.boss || n.trap || n.armor > 0 || (n.base && n.exp) || n.den != null || n.fact || n.undef || n.write < 1) continue;
       if (Math.hypot(n.x - src.x, n.y - src.y) > SPLASH_R + n.r * 0.5) continue;
       const v = n.value, full = plainResult(v, i, p), delta = v - full;
       if (!delta) continue;
@@ -801,7 +893,7 @@
   }
 
   function hurtPlayer(e) {
-    if (S.iframes > 0 || e.trap) return;
+    if (S.iframes > 0 || e.trap || e.undef) return;
     const cx = S.px, cy = S.py - 20;
     const a = Math.atan2(e.y - cy, e.x - cx);
     const horn = e.boss && e.dashState === 2 && e.A.horn;   // boynuz darbesi: daha sert vurur, daha uzağa fırlatır
@@ -1025,7 +1117,7 @@
   function findTarget(x, y) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const d = Math.hypot(e.x - x, e.y - y) - e.r;
       if (d < 55 && d < best) { best = d; target = e; }
     }
@@ -1034,7 +1126,7 @@
   function nearestEnemy(from) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const d = Math.hypot(e.x - from.x, e.y - from.y);
       if (d < best) { best = d; target = e; }
     }
@@ -1043,7 +1135,7 @@
   function coneTarget(from, dir, cone) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const a = Math.atan2(e.y - from.y, e.x - from.x);
       const da = Math.abs(((a - dir + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
       if (da > cone) continue;
@@ -1288,7 +1380,7 @@
   function healAura(h) {
     h.healPulse = 1;
     for (const o of S.enemies) {
-      if (o === h || o.dead || o.trap || o.write < 1 || o.value === 0 || (o.base && o.exp)) continue;
+      if (o === h || o.dead || o.trap || o.undef || o.fact || o.write < 1 || o.value === 0 || (o.base && o.exp)) continue;
       if (Math.hypot(o.x - h.x, o.y - h.y) > HEAL_R) continue;
       o.prev = o.value; o.value += Math.sign(o.value); o.pop = Math.max(o.pop, 0.5);
       if (!o.boss) o.r = enemyRadius(o);
@@ -1457,7 +1549,7 @@
     Snd.noise(0.15, 0.1, 3000); Snd.tone(1400, 0.06, 'square', 0.06, -900); Snd.tone(180, 0.18, 'sawtooth', 0.06, -60, 0.04);
     addPart('ring', st.x, st.y, 0, 0, 0.6, '#7d8590', 10, { grow: STAPLE_R });
     addPart('label', st.x, st.y - 70, 0, -50, 0.9, INK, 44, { text: 'ÇAT!' });
-    const pool = S.enemies.filter(e => !e.dead && !e.boss && !e.trap && !e.chain && e.write >= 1 && Math.hypot(e.x - st.x, e.y - st.y) < STAPLE_R);
+    const pool = S.enemies.filter(e => !e.dead && !e.boss && !e.trap && !e.undef && !e.chain && e.write >= 1 && Math.hypot(e.x - st.x, e.y - st.y) < STAPLE_R);
     if (pool.length < 2) { addLabel(st.x, st.y - 110, pool.length ? 'Tek kişi zımbalanmaz!' : 'Kimse yok!', '#8a8580', 22); return; }
     // tek sıra: oyuncuya en yakını başa geçer, gerisi en yakın komşu sırasıyla dizilir
     pool.sort((a, b) => Math.hypot(a.x - S.px, a.y - S.py) - Math.hypot(b.x - S.px, b.y - S.py));
@@ -2466,7 +2558,7 @@
       s.x += s.vx * dt; s.y += s.vy * dt;
       // kalem yalnızca ekranda görünen düşmanlara değer
       for (const e of S.enemies) {
-        if (e.dead || e.write < 1 || !onScreen(e)) continue;
+        if (e.dead || e.undef || e.write < 1 || !onScreen(e)) continue;
         if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 12) {
           hitEnemy(e, s); s.dead = true;
           // çift vuruş yeteneği: aynı atış bir kez daha işler
@@ -2511,6 +2603,7 @@
           }
         }
       }
+      if (e.undef) { updateUndef(e, dt); if (S.mode !== 'play') return; continue; }
       if (e.heal) {
         e.healPulse = Math.max(0, e.healPulse - dt * 1.5);
         e.healT -= dt;
@@ -2692,6 +2785,35 @@
         const bw = ctx.measureText(bt).width;
         drawText(bt, -8, 4, 46, color, NUM_FONT, e.id * 7 + boil);
         drawText(String(e.exp), bw / 2 + 2, -18, 26, '#0f7f8f', NUM_FONT, e.id * 3 + boil);
+      } else if (e.den != null) {
+        // kesirli sayı: pay / çizgi / payda. Tanımsızken titrer, mor yanıp söner
+        const U = e.undef, arm = U && U.phase === 'arm';
+        const blink = arm && Math.floor(U.t * (4 + U.t * 6)) % 2 === 0;
+        const jit = U ? 2.5 : 0, col = U ? (blink ? RED : '#8e44d8') : color;
+        if (U) ctx.translate(rand(-jit, jit), rand(-jit, jit));
+        ctx.font = `34px ${NUM_FONT}`;
+        const tw = Math.max(ctx.measureText(fmt(e.value)).width, ctx.measureText(String(e.den)).width) + 10;
+        drawText(fmt(e.value), 0, -18, 34, col, NUM_FONT, e.id * 7 + boil);
+        ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-tw / 2, 1 + noise(e.id + boil) * 1.2); ctx.lineTo(tw / 2, 1 + noise(e.id + boil + 4) * 1.2); ctx.stroke();
+        drawText(String(e.den), 0, 21, 34, U ? col : '#0f7f8f', NUM_FONT, e.id * 5 + boil);
+        if (U) {
+          ctx.font = `15px ${NUM_FONT}`; ctx.fillStyle = '#8e44d8'; ctx.fillText('TANIMSIZ', 0, -e.r - 8);
+          if (arm) {
+            ctx.strokeStyle = RED; ctx.lineWidth = 3; ctx.globalAlpha = 0.8;
+            ctx.beginPath(); ctx.arc(0, 0, e.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - U.t / UNDEF_ARM)); ctx.stroke();
+            ctx.globalAlpha = 0.18 + (blink ? 0.15 : 0); ctx.fillStyle = RED;
+            ctx.beginPath(); ctx.arc(0, 0, UNDEF_R, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+      } else if (e.fact) {
+        // faktöriyel: sayı + turkuaz ünlem
+        const bt = fmt(e.value);
+        ctx.font = `46px ${NUM_FONT}`;
+        const bw = ctx.measureText(bt).width;
+        drawText(bt, -9, 0, 46, color, NUM_FONT, e.id * 7 + boil);
+        drawText('!', bw / 2 + 4, 0, 46, '#0f7f8f', NUM_FONT, e.id * 3 + boil);
       } else {
         drawText(fmt(e.value), 0, 0, 46, color, NUM_FONT, e.id * 7 + boil);
         if (e.armor > 0) {
