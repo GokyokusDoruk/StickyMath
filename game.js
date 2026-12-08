@@ -170,7 +170,12 @@
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
   // level / xp / wlv / pending: oyuncu seviyesi, silah geliştirmeleri ve henüz seçilmemiş yükseltmeler bölümler arası kalıcıdır
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, level: 1, xp: 0, wlv: [1, 1, 1], pending: 0 });
+  // skills: { id: kademe }, resets: kaç kez sıfırlandı, stats: başarım sayaçları, ach: { id: true },
+  // endlessBest/endlessWave: sonsuz mod rekoru, daily: { day, done, best }
+  const defaultSave = () => ({
+    unlocked: 1, cleared: [], sp: 0, money: 0, level: 1, xp: 0, wlv: [1, 1, 1], pending: 0,
+    skills: {}, resets: 0, stats: {}, ach: {}, endlessBest: 0, endlessWave: 0, daily: null,
+  });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -746,7 +751,7 @@
       label = '÷' + p + (mul > 1 ? ' ×2' : '');
       // bossların ÷ zırhı: tek vuruşta başlangıç değerinin en fazla %12'si gider
       if (e.boss) {
-        const cap = Math.max(1, Math.round(Math.abs(e.v0) * 0.12));
+        const cap = Math.max(1, Math.round(Math.abs(e.v0) * g.bossCap));
         if (Math.abs(v - nv) > cap) { nv = v - Math.sign(v) * cap; label = `÷${p} (zırh)`; }
       }
     }
@@ -821,7 +826,7 @@
     burst(cx, cy, 12, RED);
     addLabel(cx, cy - 60, MINUS + dmg, RED, 28);
     Snd.hurt();
-    if (S.hp <= 0) gameOver();
+    if (S.hp <= 0) playerDown();
   }
 
   function gainXP(n) {
@@ -874,6 +879,24 @@
     }
     Snd.shoot();
     S.fireCD = FIRE_CD * fireMul();
+    S.redN = (S.redN || 0) + 1;
+    if (g.red && S.redN % 10 === 0) redPen();
+  }
+
+  // Kırmızı kalem (imza yetenek): ekrandaki en büyük düz sayıyı yarıya böler
+  function redPen() {
+    let t = null;
+    for (const e of S.enemies) {
+      if (e.dead || e.boss || e.trap || e.write < 1 || e.armor > 0 || (e.base && e.exp) || e.den != null || e.fact || !onScreen(e)) continue;
+      if (Math.abs(e.value) >= 2 && (!t || Math.abs(e.value) > Math.abs(t.value))) t = e;
+    }
+    if (!t) return;
+    const sh = shoulder(), v = t.value, nv = Math.trunc(v / 2);
+    for (let k = 0; k <= 10; k++) addPart('dot', lerp(sh.x, t.x, k / 10), lerp(sh.y, t.y, k / 10), rand(-20, 20), rand(-20, 20), 0.35, RED, 3);
+    t.prev = v; t.value = nv; t.change = 1; t.pop = 1; t.flash = 1; t.r = enemyRadius(t);
+    addLabel(t.x, t.y - t.r - 16, `✎ ${fmt(v)}÷2`, RED, 24);
+    Snd.tone(1200, 0.08, 'square', 0.04, -500);
+    if (nv === 0) killEnemy(t);
   }
 
   const NEON = ['#f5e400', '#ff3fa4', '#38e04a', '#ff8a00', '#21c7ff'];
@@ -985,17 +1008,17 @@
   function burnDamage(d) {
     if (S.mode !== 'play' || S.buffs.shield > 0) return;
     const ar = S.gm ? Math.min(60, S.gm.armor) : 0;
-    const dmg = Math.max(1, Math.round(d * (1 - ar / 100)));
+    const dmg = Math.max(1, Math.round(d * S.gm.burn * (1 - ar / 100)));
     S.hp = Math.max(0, S.hp - dmg); S.hurt = Math.max(S.hurt, 0.35);
     addLabel(S.px + rand(-10, 10), S.py - 74, MINUS + dmg, '#ff7a1a', 20);
-    if (S.hp <= 0) gameOver();
+    if (S.hp <= 0) playerDown();
   }
   function updateFires(dt) {
     const fx = S.px, fy = S.py + FOOT_DY;
     for (const f of S.fires) {
       f.t += dt;
       if (f.t < f.life && Math.hypot(fx - f.x, fy - f.y) < f.r + 14) {
-        S.burnT = 2.2;
+        S.burnT = 2.2 * S.gm.burn;
         if (S.iframes <= 0) { damagePlayer(Math.round(6 * S.cfg.dmg)); if (S.mode !== 'play') return; }
       }
     }
@@ -1068,7 +1091,7 @@
       if (b.type === 'fire' && Math.random() < dt * 40) addPart('dot', b.x, b.y, rand(-30, 30), rand(-30, 30), 0.35, b.color, rand(2, 4));
       if (Math.hypot(b.x - cx, b.y - cy) < 26) {
         b.life = 0;
-        if (b.type === 'fire') { S.burnT = 2.2; damagePlayer(Math.round(10 * S.cfg.dmg)); burst(b.x, b.y, 8, b.color); }
+        if (b.type === 'fire') { S.burnT = 2.2 * S.gm.burn; damagePlayer(Math.round(10 * S.cfg.dmg)); burst(b.x, b.y, 8, b.color); }
         else damagePlayer(Math.round(8 * S.cfg.dmg));
         if (S.mode !== 'play') break;
       }
@@ -1175,6 +1198,7 @@
   const FOOT_DY = 44;                    // çöp adamın ayak noktası (gövdeye göre)
   const RULER_L = 210, RULER_HW = 12, RULER_UP = 0.62, RULER_WOBBLE = 1.35;   // devrilmeden önce 1.35 sn sallanır
   const COMPASS_ZONE = 58, COMPASS_NEED = 10, COMPASS_R = 150, COMPASS_ON = 8, COMPASS_COOL = 15;
+  const compassNeed = () => (S.gm && S.gm.usta >= 1 ? 7 : COMPASS_NEED);   // harita ustası: 7 sn
 
   const STAPLE_TRIG = 80, STAPLE_COUNT = 4, STAPLE_R = 280, STAPLE_COOL = 20;
   const CHUNK = 640;
@@ -1268,9 +1292,11 @@
       const hit = collideRuler(rl, foot, 30);
       S.px = foot.x; S.py = foot.y - FOOT_DY;
       if (hit) { S.pvx = hit.nx * 420; S.pvy = hit.ny * 420; }
-      S.iframes = 0;
-      damagePlayer(Math.round(16 * S.cfg.dmg));
-      if (S.mode !== 'play') return;
+      if (S.gm.usta < 2) {
+        S.iframes = 0;
+        damagePlayer(Math.round(16 * S.cfg.dmg));
+        if (S.mode !== 'play') return;
+      }
     }
     for (const e of S.enemies) if (!e.dead) collideRuler(rl, e, e.boss ? e.r * 0.7 : e.r * 0.8);
   }
@@ -1281,7 +1307,7 @@
       const fx = S.px, fy = S.py + FOOT_DY, inZone = Math.hypot(fx - C.x, fy - C.y) < COMPASS_ZONE;
       if (C.state === 'idle') {
         C.prog = inZone ? C.prog + dt : Math.max(0, C.prog - dt * 2);
-        if (C.prog >= COMPASS_NEED) {
+        if (C.prog >= compassNeed()) {
           C.state = 'draw'; C.t = 0; C.prog = 0; C.tick = 0;
           Snd.levelUp();
           popup(C.x, C.y - 90, [{ text: 'Pergel çiziyor!', color: '#0f7f8f', size: 30, font: NUM_FONT }], 1.3);
@@ -1430,7 +1456,12 @@
   const equipped = slot => bagItem(save.equip[slot]);
   // Kuşanılan eşyaların toplam etkisi
   function gearMods() {
-    const m = { pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, splash: 0, pen: 'kursun', eraser: null, shoe: null };
+    const m = {
+      pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, splash: 0, pen: 'kursun', eraser: null, shoe: null,
+      // yetenek, not ve set etkileri (yetenekler applySkills ile eklenir)
+      dbl: 0, ammoCap: AMMO_CAP, regen: AMMO_REGEN, regenMul: 1, bossCap: 0.12, red: false, hpMul: 1, burn: 1, dash: false,
+      magnet: 1, money: 0, usta: 0, revive: false, xp: 0, bossDmg: 0, waveHeal: 0, combo: 0, inkLife: INK_LIFE,
+    };
     for (const [slot] of SLOTS) {
       const it = equipped(slot);
       if (!it) continue;
@@ -1447,9 +1478,11 @@
   const fireMul = () => S.gm.cd;
   // Bölüm başında kuşanılan eşyaları uygula
   function applyGear() {
-    S.gm = gearMods();
+    S.gm = applySkills(gearMods());
+    S.gm.regen *= S.gm.regenMul;
     S.putty = 0;
-    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + HP_PER_LEVEL * (S.level - 1);
+    S.maxHp = S.hp = S.hpShown = Math.round((PLAYER_MAX_HP + HP_PER_LEVEL * (S.level - 1)) * S.gm.hpMul);
+    S.ammoCap = S.gm.ammoCap; S.ammo[2] = S.ammoCap;
   }
   // Eski kayıt: önceki eşya sistemleri paraya çevrilir, herkese bir Sıradan kurşun kalem verilir
   function migrateSave() {
@@ -1485,7 +1518,86 @@
   }
   const dropItem = (x, y) => dropGear(x, y, false);
   const dropPerma = (x, y) => dropGear(x, y, true);
-  const dropRate = () => ITEM_DROP_RATE + (S.gm ? S.gm.drop / 100 : 0);
+  const dropRate = () => (ITEM_DROP_RATE + (S.gm ? S.gm.drop / 100 : 0)) * (S.endless ? 0.5 : 1);
+
+  // ---------- yetenek ağacı ----------
+  // Üç dal: Kalem (saldırı), Kapak (savunma ve hareket), Çanta (ganimet ve harita).
+  // Kademe maliyeti 1-1-2-2-3; imza yetenek 5 puan. Bir düğüm, gerektirdiği düğümde en az 1 kademe varsa açılır;
+  // imza yetenek dalın bütün düğümlerinde en az 1 kademe ister.
+  const SKILL_COST = [1, 1, 2, 2, 3], SIG_COST = 5;
+  const pctTxt = v => `%${r1(v)}`;
+  const SKILL_BRANCHES = [
+    { id: 'kalem', name: 'Kalem', color: '#d43a2f', light: '#f7d3cf', nodes: [
+      { id: 'keskin', name: 'Keskin uç', icon: '±', max: 5, x: 150, y: 515, req: null, fx: l => `− ve + gücü +${l}` },
+      { id: 'cift', name: 'Çift vuruş', icon: '2×', max: 5, x: 92, y: 420, req: 'keskin', fx: l => `${pctTxt(4 * l)} şansla vuruş iki kez işler` },
+      { id: 'dolum', name: 'Hızlı dolum', icon: '↺', max: 3, x: 196, y: 352, req: 'cift', fx: l => `÷ dolumu ${2 * l} sn kısa` },
+      { id: 'yedek', name: 'Yedek mermi', icon: '÷', max: 3, x: 74, y: 312, req: 'cift', fx: l => `÷ kapasitesi +${l}` },
+      { id: 'kirici', name: 'Boss kırıcı', icon: 'B', max: 5, x: 96, y: 208, req: 'yedek', fx: l => `Bosslarda ÷ sınırı ${pctTxt(12 + 3 * l)}` },
+      { id: 'kirmizi', name: 'Kırmızı kalem', icon: '✎', max: 1, x: 150, y: 96, sig: true, fx: () => 'Her 10. atış ekrandaki en büyük sayıyı yarıya böler' },
+    ] },
+    { id: 'kapak', name: 'Kapak', color: '#2f6fd1', light: '#cfe0f7', nodes: [
+      { id: 'kapak', name: 'Kalın kapak', icon: '♥', max: 5, x: 270, y: 500, req: null, fx: l => `En fazla can +${pctTxt(5 * l)}` },
+      { id: 'hiz', name: 'Hız', icon: '»', max: 5, x: 270, y: 404, req: 'kapak', fx: l => `Hız +${pctTxt(4 * l)}` },
+      { id: 'zirh', name: 'Zırh', icon: '▣', max: 5, x: 270, y: 308, req: 'hiz', fx: l => `${pctTxt(3 * l)} az hasar` },
+      { id: 'yangin', name: 'Yangın direnci', icon: '∆', max: 3, x: 270, y: 212, req: 'zirh', fx: l => `Yanma süresi ve hasarı −${pctTxt(20 * l)}` },
+      { id: 'atilma', name: 'Atılma', icon: '→', max: 1, x: 270, y: 96, sig: true, fx: () => `${IS_TOUCH ? 'Atıl butonu' : 'Shift'}: kısa atılma, atılırken hasar almazsın (3 sn bekleme)` },
+    ] },
+    { id: 'canta', name: 'Çanta', color: '#c98a00', light: '#f6e3b3', nodes: [
+      { id: 'miknatis', name: 'XP mıknatısı', icon: '◎', max: 3, x: 390, y: 515, req: null, fx: l => `XP damlaları +${pctTxt(40 * l)} uzaktan gelir` },
+      { id: 'sans', name: 'Eşya şansı', icon: '%', max: 5, x: 448, y: 420, req: 'miknatis', fx: l => `+${pctTxt(0.5 * l)} eşya düşme şansı` },
+      { id: 'harclik', name: 'Harçlık', icon: '₺', max: 5, x: 466, y: 312, req: 'sans', fx: l => `+${pctTxt(10 * l)} para` },
+      { id: 'usta', name: 'Harita ustası', icon: '⌖', max: 3, x: 444, y: 208, req: 'harclik',
+        fx: l => ['Pergel 7 sn bekleyince çizer', 'Devrilen cetvel hasar vermez', 'Zımbalı sayılar %70 yavaş'].slice(0, l).join(' · ') || '—' },
+      { id: 'kopya', name: 'Kopya kâğıdı', icon: '✦', max: 1, x: 390, y: 96, sig: true, fx: () => 'Bölümde bir kez, ölünce yarım canla dirilirsin' },
+    ] },
+  ];
+  const SKILLS = SKILL_BRANCHES.flatMap(b => b.nodes.map(n => Object.assign(n, { branch: b })));
+  const SKILL_BY = Object.fromEntries(SKILLS.map(n => [n.id, n]));
+  const skLv = id => (save.skills && save.skills[id]) || 0;
+  const skillCost = (n, lv) => (n.sig ? SIG_COST : SKILL_COST[lv]);
+  const skillTotal = () => SKILLS.reduce((a, n) => a + (n.sig ? SIG_COST : SKILL_COST.slice(0, n.max).reduce((x, y) => x + y, 0)), 0);
+  const spentSP = () => SKILLS.reduce((a, n) => { let s = 0; for (let k = 0; k < skLv(n.id); k++) s += skillCost(n, k); return a + s; }, 0);
+  function skillOpen(n) {
+    if (n.sig) return n.branch.nodes.every(o => o.sig || skLv(o.id) > 0);
+    return !n.req || skLv(n.req) > 0;
+  }
+  function canBuySkill(n) { const lv = skLv(n.id); return lv < n.max && skillOpen(n) && save.sp >= skillCost(n, lv); }
+  function buySkill(n) {
+    if (!canBuySkill(n)) return false;
+    save.sp -= skillCost(n, skLv(n.id));
+    save.skills[n.id] = skLv(n.id) + 1;
+    writeSave();
+    return true;
+  }
+  const resetPrice = () => 200 * ((save.resets || 0) + 1);
+  function resetSkills() {
+    const back = spentSP();
+    if (!back || save.money < resetPrice()) return false;
+    save.money -= resetPrice(); save.resets = (save.resets || 0) + 1;
+    save.sp += back; save.skills = {};
+    writeSave();
+    return true;
+  }
+  // Yeteneklerin oyun içi etkileri: S.gm'ye eklenir
+  function applySkills(m) {
+    m.pow[0] += skLv('keskin'); m.pow[1] += skLv('keskin');
+    m.dbl = 0.04 * skLv('cift');
+    m.ammoCap = AMMO_CAP + skLv('yedek');
+    m.regen = Math.max(6, AMMO_REGEN - 2 * skLv('dolum'));
+    m.bossCap = 0.12 + 0.03 * skLv('kirici');
+    m.red = skLv('kirmizi') > 0;
+    m.hpMul = 1 + 0.05 * skLv('kapak');
+    m.spd += 4 * skLv('hiz');
+    m.armor += 3 * skLv('zirh');
+    m.burn = 1 - 0.2 * skLv('yangin');
+    m.dash = skLv('atilma') > 0;
+    m.magnet = 1 + 0.4 * skLv('miknatis');
+    m.drop += 0.5 * skLv('sans');
+    m.money += 10 * skLv('harclik');
+    m.usta = skLv('usta');
+    m.revive = skLv('kopya') > 0;
+    return m;
+  }
 
   function updateItems(dt) {
     const cx = S.px, cy = S.py + 20;
@@ -1541,7 +1653,7 @@
     setMode('clear');
     S.pointer.down = false; S.stick = null; S.aimTouch = null;
     const s = S.stage, first = !save.cleared.includes(s);
-    const money = stageMoney(s);
+    const money = Math.round(stageMoney(s) * moneyMul());
     if (first) { save.cleared.push(s); save.sp += 1; }
     save.unlocked = Math.max(save.unlocked, Math.min(STAGES, s + 1));
     save.money += money;
@@ -1762,7 +1874,187 @@
       });
       row.appendChild(d);
     });
+    // yetenek sıfırlama: harcanan puanlar geri gelir, her seferinde pahalanır
+    const spent = spentSP(), rb = $('btnShopReset');
+    rb.textContent = `Yetenekleri sıfırla · ${resetPrice()} para`;
+    rb.disabled = !spent || save.money < resetPrice();
+    $('shopResetNote').textContent = spent ? `${spent} puan geri gelir` : 'Sıfırlanacak yetenek yok';
   }
+
+  // ---------- yetenek ağacı ekranı: defter sayfasında kalemle çizilmiş üç dal ----------
+  const SKW = 540, SKH = 620, SK_ROOT = { x: 270, y: 584 };
+  const skCanvas = $('skCanvas'), skCtx = skCanvas.getContext('2d');
+  const SK = { sel: null, anim: null, erase: null, back: null, raf: 0, t: 0, last: 0 };
+  // Her düğümün bağlı olduğu düğüm: gerektirdiği yetenek; imzada dalın son düğümü; dalın ilk düğümünde kök
+  const SIG_FROM = { kirmizi: 'kirici', atilma: 'yangin', kopya: 'usta' };
+  const skParent = n => (n.sig ? SKILL_BY[SIG_FROM[n.id]] : (n.req ? SKILL_BY[n.req] : SK_ROOT));
+  function showSkills(back) {
+    if (back) SK.back = back;
+    setMode('skills');
+    SK.sel = SK.sel || SKILLS[0];
+    SK.anim = null; SK.erase = null;
+    resizeSkills();
+    renderSkillInfo();
+    showOverlay('skills');
+    cancelAnimationFrame(SK.raf);
+    SK.last = performance.now();
+    const loop = now => {
+      if (S.mode !== 'skills') return;
+      const dt = Math.min(0.05, (now - SK.last) / 1000); SK.last = now; SK.t += dt;
+      if (SK.anim) { SK.anim.t += dt; if (SK.anim.t > SK.anim.dur + 0.4) SK.anim = null; }
+      if (SK.erase) { SK.erase.t += dt; if (SK.erase.t > 1.3) SK.erase = null; }
+      drawSkillTree();
+      SK.raf = requestAnimationFrame(loop);
+    };
+    SK.raf = requestAnimationFrame(loop);
+  }
+  function resizeSkills() {
+    const r = skCanvas.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2.5);
+    skCanvas.width = Math.max(2, Math.round((r.width || SKW) * d)); skCanvas.height = Math.max(2, Math.round((r.width || SKW) * SKH / SKW * d));
+  }
+  function skPencil(c, x, y, ang) {
+    // sarı kurşun kalem: ucu (x, y) noktasında
+    c.save(); c.translate(x, y); c.rotate(ang + Math.PI);
+    c.lineWidth = 1.5; c.strokeStyle = INK;
+    c.fillStyle = '#f1d2a6'; c.beginPath(); c.moveTo(0, 0); c.lineTo(14, -6); c.lineTo(14, 6); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = INK; c.beginPath(); c.moveTo(0, 0); c.lineTo(5, -2.2); c.lineTo(5, 2.2); c.closePath(); c.fill();
+    c.fillStyle = '#f2c230'; c.fillRect(14, -6, 52, 12); c.strokeRect(14, -6, 52, 12);
+    c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(16, -4, 48, 2.5);
+    c.fillStyle = '#c9ced6'; c.fillRect(66, -6, 7, 12); c.strokeRect(66, -6, 7, 12);
+    c.fillStyle = '#f0a0b0'; c.fillRect(73, -6, 9, 12); c.strokeRect(73, -6, 9, 12);
+    c.restore();
+  }
+  function skEdgePath(c, a, b, seed, upto = 1) {
+    // hafif eğri, el çizimi gibi titreyen çizgi
+    const mx = (a.x + b.x) / 2 + noise(seed) * 10, my = (a.y + b.y) / 2 + noise(seed + 1) * 6;
+    const N = 18, pts = [];
+    for (let i = 0; i <= N * upto; i++) {
+      const t = i / N, u = 1 - t;
+      pts.push([u * u * a.x + 2 * u * t * mx + t * t * b.x + noise(seed * 7 + i) * 0.7, u * u * a.y + 2 * u * t * my + t * t * b.y + noise(seed * 5 + i) * 0.7]);
+    }
+    c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    return pts;
+  }
+  function drawSkillTree() {
+    const c = skCtx, sx = skCanvas.width / SKW;
+    c.setTransform(sx, 0, 0, sx, 0, 0);
+    const boil = Math.floor(SK.t * 8);
+    // defter kâğıdı
+    c.fillStyle = '#fbf8f1'; c.fillRect(0, 0, SKW, SKH);
+    c.strokeStyle = 'rgba(110,150,205,0.32)'; c.lineWidth = 1.2;
+    for (let y = 58; y < SKH; y += 30) { c.beginPath(); c.moveTo(0, y); c.lineTo(SKW, y); c.stroke(); }
+    c.strokeStyle = 'rgba(220,90,90,0.5)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(36, 0); c.lineTo(36, SKH); c.stroke();
+    for (const y of [130, 330, 530]) { c.fillStyle = '#e4dccb'; c.beginPath(); c.arc(16, y, 8, 0, Math.PI * 2); c.fill(); }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    // dal başlıkları
+    for (const b of SKILL_BRANCHES) {
+      const x = b.nodes[b.nodes.length - 1].x;
+      c.font = `24px ${NUM_FONT}`; c.fillStyle = b.color; c.fillText(b.name, x + noise(b.id.length + boil) * 0.6, 30);
+    }
+    const er = SK.erase ? clamp(SK.erase.t / 1.1, 0, 1) : 0;   // silgi: soldan sağa siler
+    const erased = n => SK.erase && n.x > SKW * (1 - er) - 30;
+    // bağlar
+    for (const n of SKILLS) {
+      const p = skParent(n), lv = skLv(n.id), open = skillOpen(n), seed = n.x * 0.37 + n.y;
+      let upto = 1;
+      if (SK.anim && SK.anim.node === n && SK.anim.first) upto = clamp(SK.anim.t / SK.anim.dur, 0, 1);
+      if (lv > 0 && !erased(n)) {
+        c.strokeStyle = '#4a4744'; c.lineWidth = 3.2; c.lineCap = 'round'; c.setLineDash([]);
+        const pts = skEdgePath(c, p, n, seed, upto); c.stroke();
+        if (upto < 1 && pts.length > 1) {
+          const [x1, y1] = pts[pts.length - 1], [x0, y0] = pts[Math.max(0, pts.length - 3)];
+          skPencil(c, x1, y1, Math.atan2(y1 - y0, x1 - x0));
+        }
+        if (upto < 1) { c.setLineDash([6, 7]); c.strokeStyle = 'rgba(120,115,108,0.5)'; c.lineWidth = 2.4; skEdgePath(c, p, n, seed); c.stroke(); c.setLineDash([]); }
+      } else {
+        c.setLineDash(open ? [6, 7] : [2, 6]); c.lineCap = 'round';
+        c.strokeStyle = open ? 'rgba(120,115,108,0.75)' : 'rgba(150,145,135,0.35)'; c.lineWidth = open ? 2.4 : 1.6;
+        skEdgePath(c, p, n, seed); c.stroke(); c.setLineDash([]);
+      }
+    }
+    // kök: oyuncu seviyesi
+    c.fillStyle = '#efe9dc'; c.strokeStyle = '#5f5e5a'; c.lineWidth = 2.5;
+    c.beginPath(); c.arc(SK_ROOT.x, SK_ROOT.y, 24, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.font = `17px ${NUM_FONT}`; c.fillStyle = '#5f5e5a'; c.fillText(`Sv ${save.level}`, SK_ROOT.x, SK_ROOT.y + 1);
+    // düğümler
+    for (const n of SKILLS) {
+      const b = n.branch, lv = erased(n) ? 0 : skLv(n.id), open = skillOpen(n), sel = SK.sel === n;
+      const r = n.sig ? 30 : 25, jx = noise(n.x + boil) * 0.6, jy = noise(n.y + boil) * 0.6;
+      let pop = 1;
+      if (SK.anim && SK.anim.node === n) { const k = SK.anim.t - (SK.anim.first ? SK.anim.dur : 0); if (k > 0 && k < 0.4) pop = 1 + Math.sin(k / 0.4 * Math.PI) * 0.25; }
+      c.save(); c.translate(n.x + jx, n.y + jy); c.scale(pop, pop);
+      if (sel) { c.fillStyle = 'rgba(255,214,51,0.55)'; c.beginPath(); c.ellipse(2, 2, r + 14, r + 10, -0.2, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = lv > 0 ? b.light : '#fbf8f1';
+      c.strokeStyle = lv > 0 || open ? b.color : '#c9c3b6'; c.lineWidth = lv > 0 ? 3.2 : 2.2;
+      c.setLineDash(lv > 0 ? [] : open ? [5, 4] : []);
+      c.beginPath();
+      if (n.sig) rr(c, -r - 6, -r + 2, (r + 6) * 2, (r - 2) * 2, 8); else c.arc(0, 0, r, 0, Math.PI * 2);
+      c.fill(); c.stroke(); c.setLineDash([]);
+      c.font = `${n.icon.length > 1 ? 20 : 24}px ${NUM_FONT}`; c.fillStyle = lv > 0 || open ? b.color : '#b4b2a9';
+      c.fillText(n.icon, 0, 2);
+      // kademe noktaları
+      if (n.max > 1) for (let k = 0; k < n.max; k++) {
+        const a = Math.PI / 2 + (k - (n.max - 1) / 2) * 0.42, px = Math.cos(a) * (r + 8), py = Math.sin(a) * (r + 8);
+        c.beginPath(); c.arc(px, py, 3.6, 0, Math.PI * 2);
+        c.fillStyle = k < lv ? b.color : '#fbf8f1'; c.fill(); c.lineWidth = 1.3; c.strokeStyle = lv > 0 || open ? b.color : '#c9c3b6'; c.stroke();
+      }
+      // alınabilir işareti
+      if (canBuySkill(n) && !SK.erase) {
+        const bob = Math.sin(SK.t * 5 + n.x) * 2;
+        c.fillStyle = '#ffe066'; c.strokeStyle = INK; c.lineWidth = 1.5;
+        c.beginPath(); c.arc(r * 0.8, -r * 0.8 + bob, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.font = `15px ${NUM_FONT}`; c.fillStyle = INK; c.fillText('+', r * 0.8, -r * 0.8 + bob + 1);
+      }
+      c.restore();
+      // ad
+      c.font = `15px ${UI_FONT}`; c.fillStyle = lv > 0 ? INK : open ? 'rgba(31,29,27,0.75)' : 'rgba(31,29,27,0.4)';
+      c.fillText(n.name, n.x, n.y + (n.sig ? 0 : r) + (n.max > 1 ? 24 : 16) + (n.sig ? 28 : 0));
+    }
+    // kademe atlarken düğümün çevresine kalemle karalama
+    if (SK.anim && !SK.anim.first && SK.anim.t < SK.anim.dur) {
+      const n = SK.anim.node, k = SK.anim.t / SK.anim.dur, r = (n.sig ? 34 : 29);
+      c.strokeStyle = n.branch.color; c.lineWidth = 2.5; c.beginPath();
+      for (let i = 0; i <= 40 * k; i++) { const a = -Math.PI / 2 + i / 40 * Math.PI * 2.2; c.lineTo(n.x + Math.cos(a) * (r + noise(i) * 2), n.y + Math.sin(a) * (r + noise(i + 3) * 2)); }
+      c.stroke();
+      const a = -Math.PI / 2 + k * Math.PI * 2.2;
+      skPencil(c, n.x + Math.cos(a) * r, n.y + Math.sin(a) * r, a + Math.PI / 2);
+    }
+    // sıfırlama: silgi sayfanın üstünden geçer
+    if (SK.erase) {
+      const x = SKW * (1 - er), y = 300 + Math.sin(SK.erase.t * 18) * 200;
+      for (let k = 0; k < 3; k++) { c.fillStyle = 'rgba(232,167,181,0.6)'; c.beginPath(); c.arc(x + 30 + rand(0, 30), y + rand(-20, 20), rand(2, 4), 0, Math.PI * 2); c.fill(); }
+      c.save(); c.translate(x, y); c.rotate(-0.3);
+      c.fillStyle = '#f2a7b5'; c.strokeStyle = INK; c.lineWidth = 2; rr(c, -30, -16, 60, 32, 6); c.fill(); c.stroke();
+      c.fillStyle = '#3a6fd1'; c.fillRect(0, -16, 30, 32); c.strokeRect(0, -16, 30, 32);
+      c.restore();
+    }
+  }
+  function renderSkillInfo() {
+    const n = SK.sel, lv = skLv(n.id), b = n.branch, box = $('skInfo');
+    $('skSp').innerHTML = `<b>${save.sp}</b> yetenek puanı · harcanan ${spentSP()}/${skillTotal()}`;
+    let state;
+    if (lv >= n.max) state = '<span class="ok">Tamamlandı</span>';
+    else if (!skillOpen(n)) state = n.sig ? 'Önce bu daldaki bütün yetenekleri aç' : `Önce “${SKILL_BY[n.req].name}” yeteneğini aç`;
+    else state = `${skillCost(n, lv)} puan`;
+    const now = lv ? n.fx(lv) : 'henüz açılmadı', next = lv < n.max ? n.fx(lv + 1) : null;
+    box.innerHTML = `<div class="sk-head"><span class="sk-name" style="color:${b.color}">${n.name}</span><span class="sk-lv">${n.sig ? 'İmza yetenek' : `Kademe ${lv}/${n.max}`}</span></div>` +
+      `<div class="sk-fx">${n.sig ? n.fx() : `Şimdi: ${now}${next ? `<br>Sonraki: <b>${next}</b>` : ''}`}</div>` +
+      `<div class="sk-row"><span class="sk-state">${state}</span><button class="big sk-buy" ${canBuySkill(n) ? '' : 'disabled'}>${lv === 0 ? 'Aç' : 'Geliştir'}</button></div>`;
+    box.querySelector('.sk-buy').addEventListener('click', () => {
+      const first = skLv(n.id) === 0;
+      if (!buySkill(n)) return;
+      SK.anim = { node: n, t: 0, first, dur: first ? 0.75 : 0.5 };
+      Snd.levelUp();
+      renderSkillInfo();
+    });
+  }
+  skCanvas.addEventListener('pointerdown', e => {
+    if (S.mode !== 'skills') return;
+    const r = skCanvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * SKW, y = (e.clientY - r.top) / r.height * SKH;
+    let best = null, bd = 48;
+    for (const n of SKILLS) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    if (best) { SK.sel = best; Snd.select(); renderSkillInfo(); }
+  });
 
   function pauseGame() { if (S.mode !== 'play') return; syncProgress(); setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
   function resumeGame() { if (S.mode !== 'pause') return; Snd.init(); setMode('play'); showOverlay(null); }
@@ -1772,13 +2064,28 @@
     if (save.refund) { $('menuTotals').textContent += ` · Eski eşyaların ${save.refund} paraya çevrildi`; delete save.refund; writeSave(); }
     showOverlay('menu');
   }
+  const moneyMul = () => 1 + (S.gm ? S.gm.money / 100 : 0);
+
+  // Can bitti: kopya kâğıdı varsa bölümde bir kez yarım canla diril
+  function playerDown() {
+    if (S.gm && S.gm.revive && !S.revived) {
+      S.revived = true;
+      S.hp = Math.ceil(S.maxHp / 2); S.iframes = 2.5; S.burnT = 0;
+      burst(S.px, S.py - 30, 30, '#c98a00');
+      popup(S.px, S.py - 120, [{ text: 'Kopya kâğıdı!', color: '#c98a00', size: 34, font: NUM_FONT }, { text: 'Yarım canla dirildin', color: INK, size: 20, font: UI_FONT }], 1.8);
+      Snd.win();
+      return;
+    }
+    gameOver();
+  }
+
   function gameOver() {
     syncProgress();
     setMode('over');
     S.pointer.down = false; S.stick = null; S.aimTouch = null; S.quiz = null;
     // bölüm ilerlemesine göre para: geçilen dalga oranında
     const cleared = Math.max(0, S.wave - 1);
-    const money = Math.floor(stageMoney(S.stage) * cleared / WAVES);
+    const money = Math.floor(stageMoney(S.stage) * cleared / WAVES * moneyMul());
     save.money += money;
     writeSave();
     $('ovStage').textContent = S.stage;
@@ -1809,7 +2116,7 @@
     for (let i = 2; i < NW; i++) {
       if (S.ammo[i] < S.ammoCap) {
         S.ammoT[i] += dt;
-        if (S.ammoT[i] >= AMMO_REGEN) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
+        if (S.ammoT[i] >= S.gm.regen) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
       } else S.ammoT[i] = 0;
     }
     S.iframes = Math.max(0, S.iframes - dt);
@@ -1868,6 +2175,15 @@
     updateItems(dt);
   }
 
+  const DASH_SPEED = 820, DASH_TIME = 0.2, DASH_CD = 3;
+  function tryDash() {
+    if (S.mode !== 'play' || !S.gm || !S.gm.dash || S.dashCD > 0) return;
+    S.dashDir = S.moveDir != null ? S.moveDir : S.aim;
+    S.dashT = DASH_TIME; S.dashCD = DASH_CD;
+    Snd.dash();
+    burst(S.px, S.py - 20, 8, '#2f6fd1');
+  }
+
   function updatePlayer(dt) {
     let mx = 0, my = 0;
     const k = S.keys;
@@ -1885,6 +2201,15 @@
     const ms = MOVE_SPEED * moveMul();
     S.pvx += (mx * ms - S.pvx) * r;
     S.pvy += (my * ms - S.pvy) * r;
+    S.moveDir = ml > 0.1 ? Math.atan2(my, mx) : null;
+    // atılma: kısa süre hızlı kayar, hasar almaz
+    S.dashCD = Math.max(0, (S.dashCD || 0) - dt);
+    if (S.dashT > 0) {
+      S.dashT -= dt;
+      S.pvx = Math.cos(S.dashDir) * DASH_SPEED; S.pvy = Math.sin(S.dashDir) * DASH_SPEED;
+      S.iframes = Math.max(S.iframes, 0.12);
+      addPart('line', S.px + rand(-10, 10), S.py - 20 + rand(-25, 25), -S.pvx * 0.2, -S.pvy * 0.2, 0.25, '#2f6fd1', 2.5);
+    }
     S.px += S.pvx * dt;
     S.py += S.pvy * dt;
     // devrilmiş cetveller duvardır: ayak noktası içlerinden geçemez
@@ -1926,7 +2251,12 @@
       // kalem yalnızca ekranda görünen düşmanlara değer
       for (const e of S.enemies) {
         if (e.dead || e.write < 1 || !onScreen(e)) continue;
-        if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 12) { hitEnemy(e, s); s.dead = true; break; }
+        if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 12) {
+          hitEnemy(e, s); s.dead = true;
+          // çift vuruş yeteneği: aynı atış bir kez daha işler
+          if (!e.dead && S.gm.dbl && Math.random() < S.gm.dbl) { addLabel(e.x, e.y - e.r - 20, 'Çift!', '#d43a2f', 22); hitEnemy(e, s); }
+          break;
+        }
       }
       if (!onScreen(s, 30)) s.dead = true;
     }
@@ -1992,7 +2322,7 @@
       e.wob += dt * 2.2;
       const nx = -dy / d, ny = dx / d, w = Math.sin(e.wob) * 0.45;
       if (e.slowT > 0) e.slowT -= dt;
-      const spd = e.spd * (e.chain ? 0.5 : 1) * (e.slowT > 0 ? 0.5 : 1);
+      const spd = e.spd * (e.chain ? (S.gm && S.gm.usta >= 3 ? 0.3 : 0.5) : 1) * (e.slowT > 0 ? 0.5 : 1);
       let tx = (dx / d + nx * w) * spd, ty = (dy / d + ny * w) * spd;
       if (e.trap) { tx = Math.cos(e.wob * 0.4 + e.id) * e.spd; ty = Math.sin(e.wob * 0.3 + e.id * 2) * e.spd; }
       else if (e.heal && d < 230) { tx = (-dx / d * 0.6 + nx * w) * e.spd; ty = (-dy / d * 0.6 + ny * w) * e.spd; }   // şifacı arkada kalır
@@ -2033,7 +2363,7 @@
     for (const o of S.orbs) {
       o.age += dt;
       const dx = cx - o.x, dy = cy - o.y, d = Math.hypot(dx, dy) || 1;
-      if (o.age > 0.35 || d < 140) {
+      if (o.age > 0.35 || d < 140 * S.gm.magnet) {
         const pull = 900 + o.age * 1200;
         o.vx += dx / d * pull * dt; o.vy += dy / d * pull * dt;
         o.vx *= Math.pow(0.15, dt); o.vy *= Math.pow(0.15, dt);
@@ -2285,9 +2615,9 @@
       ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       if (ready && C.prog > 0) {
         ctx.strokeStyle = '#0f7f8f'; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (C.prog / COMPASS_NEED)); ctx.stroke();
+        ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (C.prog / compassNeed())); ctx.stroke();
         ctx.font = `20px ${NUM_FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#0f7f8f';
-        ctx.fillText(`${Math.ceil(COMPASS_NEED - C.prog)}`, C.x, C.y - COMPASS_ZONE - 12);
+        ctx.fillText(`${Math.ceil(compassNeed() - C.prog)}`, C.x, C.y - COMPASS_ZONE - 12);
       }
       // ayakta duran pergel
       ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -2844,6 +3174,38 @@
     }
   }
 
+  // Sağ alttaki eylem butonları (atılma, hesap makinesi): telefonda dokunulur, bilgisayarda da tıklanabilir
+  function actionButtons() {
+    const out = [];
+    if (!S.gm) return out;
+    let y = PLAY_BOTTOM - 60;
+    if (S.gm.dash) { out.push({ id: 'dash', x: W - 58, y, r: 34, cd: S.dashCD / DASH_CD, label: '→', key: 'Shift' }); y -= 86; }
+    if (S.gm.calc) { out.push({ id: 'calc', x: W - 58, y, r: 38, cd: S.calcCD / S.gm.calc.cd, label: '', key: 'F' }); }
+    return out;
+  }
+  function actionAt(x, y) {
+    for (const b of actionButtons()) if (Math.hypot(x - b.x, y - b.y) < b.r + 8) return b.id;
+    return null;
+  }
+  function drawActionButtons() {
+    if (S.mode !== 'play') return;
+    for (const b of actionButtons()) {
+      ctx.save(); ctx.translate(b.x, b.y);
+      const ready = b.cd <= 0, held = b.id === 'calc' && S.calcHold;
+      ctx.globalAlpha = ready ? 0.92 : 0.6;
+      ctx.fillStyle = held ? '#ffe066' : '#fbf8f1'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (b.id === 'calc') { ctx.save(); ctx.scale(0.95, 0.95); drawGearArt(ctx, S.gm.calc.type); ctx.restore(); }
+      else { ctx.font = `30px ${NUM_FONT}`; ctx.fillStyle = '#2f6fd1'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.label, 0, 2); }
+      if (!ready) {
+        ctx.globalAlpha = 0.55; ctx.fillStyle = 'rgba(31,29,27,0.45)';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, b.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(b.cd, 0, 1)); ctx.closePath(); ctx.fill();
+      }
+      if (!IS_TOUCH) { ctx.globalAlpha = 0.6; ctx.font = `13px ${UI_FONT}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.fillText(b.key, 0, b.r + 12); }
+      ctx.restore();
+    }
+  }
+
   const hexA = (hex, a) => hex + Math.round(clamp(a, 0, 1) * 255).toString(16).padStart(2, '0');
   function drawShots() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -3163,7 +3525,7 @@
       else {
         ctx.fillText(`${S.ammo[i]}/${S.ammoCap}`, 0, CARD_H / 2 - 24);
         // bir sonraki mermiye kalan süre
-        const k = S.ammo[i] < S.ammoCap ? S.ammoT[i] / AMMO_REGEN : 1;
+        const k = S.ammo[i] < S.ammoCap ? S.ammoT[i] / (S.gm ? S.gm.regen : AMMO_REGEN) : 1;
         ctx.globalAlpha = 1;
         ctx.fillStyle = 'rgba(31,29,27,0.12)'; ctx.fillRect(-36, CARD_H / 2 - 12, 72, 5);
         ctx.fillStyle = '#0f7f8f'; ctx.fillRect(-36, CARD_H / 2 - 12, 72 * k, 5);
@@ -3213,6 +3575,7 @@
     }
   }
 
+  const MENU_MODES = ['menu', 'stages', 'gear', 'shop', 'skills', 'ach'];
   function render() {
     const boil = Math.floor(clock * 9);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3220,7 +3583,7 @@
     const sx = canvas.width / W, sy = canvas.height / H;
     const ox = S.shake > 0 ? rand(-1, 1) * S.shake : 0, oy = S.shake > 0 ? rand(-1, 1) * S.shake : 0;
     ctx.setTransform(sx, 0, 0, sy, (ox - S.cam.x) * sx, (oy - S.cam.y) * sy);
-    const inGame = !['menu', 'stages', 'gear', 'shop'].includes(S.mode);
+    const inGame = !MENU_MODES.includes(S.mode);
     drawPaper();
     // dünya: yalnızca oyun alanında görünür
     ctx.save();
@@ -3244,7 +3607,8 @@
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     if (inGame) drawOffscreen();
     drawTouchControls();
-    if (!['menu', 'stages', 'gear', 'shop'].includes(S.mode)) { drawHUD(boil); drawBossBar(); }
+    drawActionButtons();
+    if (!MENU_MODES.includes(S.mode)) { drawHUD(boil); drawBossBar(); }
     drawCards(boil);
     if (S.hurt > 0) {
       ctx.fillStyle = `rgba(212,58,47,${S.hurt * 0.18})`;
@@ -3596,6 +3960,9 @@
     const mouse = e.pointerType === 'mouse';
     S.pointer.mouse = mouse;
     if (S.mode !== 'play') return;
+    const act = actionAt(p.x, p.y);
+    if (act === 'dash') { tryDash(); return; }
+    if (act === 'calc') { startCalcHold(e.pointerId); return; }
     const c = cardAt(p.x, p.y);
     if (c >= 0) { select(c); return; }
     if (p.y > PLAY_BOTTOM + 10) return;
@@ -3665,6 +4032,7 @@
       else if (e.code === 'KeyQ') select((S.sel + NW - 1) % NW);
       else if (e.code === 'KeyE') select((S.sel + 1) % NW);
       else if (e.code === 'Space') { S.keyFire = true; e.preventDefault(); }
+      else if (e.key === 'Shift') tryDash();
       else if (e.key === 'Escape' || e.code === 'KeyP') pauseGame();
     } else if (S.mode === 'pause' && (e.key === 'Escape' || e.code === 'KeyP')) resumeGame();
     else if (S.mode === 'menu' && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startGame(); }
@@ -3697,7 +4065,18 @@
   $('btnStagesShop').addEventListener('click', () => showShop(showStages));
   $('btnShopBag').addEventListener('click', () => showGear(gearStage));
   $('btnShopBack').addEventListener('click', () => shopBack());
+  $('btnShopReset').addEventListener('click', () => {
+    if (!resetSkills()) return;
+    Snd.poof(); renderShop();
+    showSkills(() => showShop());
+    SK.erase = { t: 0 };
+  });
   $('btnClearStages').addEventListener('click', startGame);
+  $('btnMenuSkills').addEventListener('click', () => { Snd.init(); showSkills(toMenu); });
+  $('btnStagesSkills').addEventListener('click', () => showSkills(showStages));
+  $('btnClearSkills').addEventListener('click', () => showSkills(() => showGear(Math.min(STAGES, S.stage + 1))));
+  $('btnSkillsBack').addEventListener('click', () => (SK.back || toMenu)());
+  window.addEventListener('resize', () => { if (S.mode === 'skills') resizeSkills(); });
   $('btnStagesBack').addEventListener('click', toMenu);
   for (const b of document.querySelectorAll('#quiz [data-k]')) b.addEventListener('click', () => quizKey(b.dataset.k));
   $('btnResume').addEventListener('click', resumeGame);

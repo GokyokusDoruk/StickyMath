@@ -309,3 +309,32 @@ button.slot.sel { background: #fff3b0; }
 .worlds button[disabled] { opacity: .35; cursor: default; transform: none; }
 .world-name { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 22px); }
 #stages .stage-grid button.stage .st { font-size: calc(var(--s) * 12px); }
+
+/* yetenek ağacı */
+#skills { justify-content: flex-start; padding: calc(var(--s) * 18px) calc(var(--s) * 16px); gap: calc(var(--s) * 6px); }
+#skills h2 { margin: 0; font-size: calc(var(--s) * 44px); }
+.sk-sp { font-size: calc(var(--s) * 22px); color: #a07400; }
+.sk-sp b { font-family: "Permanent Marker", cursive; font-size: 1.3em; color: #d43a2f; }
+#skCanvas {
+  width: 100%; aspect-ratio: 540 / 620; cursor: pointer;
+  border: 3px solid #1f1d1b; border-radius: calc(var(--s) * 6px);
+  box-shadow: calc(var(--s) * 4px) calc(var(--s) * 5px) 0 rgba(31, 29, 27, .18);
+  transform: rotate(-0.4deg);
+}
+.sk-info {
+  width: 100%; text-align: left; background: #fff9d6; border: 2px solid rgba(31, 29, 27, .35);
+  padding: calc(var(--s) * 8px) calc(var(--s) * 12px); transform: rotate(0.6deg);
+  box-shadow: calc(var(--s) * 3px) calc(var(--s) * 4px) 0 rgba(31, 29, 27, .12);
+}
+.sk-head { display: flex; justify-content: space-between; align-items: baseline; }
+.sk-name { font-family: "Permanent Marker", cursive; font-size: calc(var(--s) * 26px); }
+.sk-lv { font-size: calc(var(--s) * 18px); opacity: .7; }
+.sk-fx { font-size: calc(var(--s) * 18px); line-height: 1.2; min-height: 2.4em; }
+.sk-row { display: flex; justify-content: space-between; align-items: center; gap: calc(var(--s) * 10px); }
+.sk-state { font-size: calc(var(--s) * 18px); color: #a07400; }
+.sk-state .ok { color: #2f9a6a; }
+button.sk-buy { font-size: calc(var(--s) * 28px); padding: calc(var(--s) * 2px) calc(var(--s) * 30px); }
+button.sk-buy[disabled] { background: #e4dccb; opacity: .6; cursor: default; transform: none; }
+.shop-reset { display: flex; align-items: center; gap: calc(var(--s) * 10px); font-size: calc(var(--s) * 16px); opacity: .9; }
+.shop-reset button { font-size: calc(var(--s) * 18px); }
+.shop-reset button[disabled] { opacity: .45; cursor: default; transform: none; }
