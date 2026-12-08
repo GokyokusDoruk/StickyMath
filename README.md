@@ -9,6 +9,8 @@ Tarayıcıda oynanan matematik aksiyon oyunu. Sayılar defter sayfasında çöp 
 | Yürü | Yön tuşları / WASD | Ekranın sol yarısı (joystick) |
 | Nişan + ateş | Fare (basılı tut) / Space | Ekranın sağ yarısı: dokun = en yakın düşman, sürükle = o yöne |
 | Silah seç | 1–3, Q/E, tekerlek, kartlar | Kartlara dokun |
+| Hesap makinesi at | F ya da sağ tık (basılı tut = uzağa) | Sağ alttaki hesap makinesi butonu |
+| Atılma (yetenek) | Shift | Sağ alttaki atılma butonu |
 | Mola | Esc / P | II butonu |
 
 ## Silahlar
@@ -27,6 +29,8 @@ Tarayıcıda oynanan matematik aksiyon oyunu. Sayılar defter sayfasında çöp 
 - **± Değişken sayı**: 2 saniye artı, 2 saniye eksi olur (`+5` → `−5` → `+5`…). Halka işaret değişimine kalan süreyi gösterir; doğru silahı o anki işarete göre seç. 2. bölümden itibaren çıkar.
 - **Büyüyen sayı** (dışa oklar): bekledikçe sıfırdan uzaklaşır; önce 1,4 saniyede bir, zamanla saniyede 2 kez büyür. 2. bölümün sonundan itibaren çıkar.
 - **Kahve lekeli**: leke 10 saniyede yavaş yavaş kurur; kuruyana kadar sayı görünmez ama vurulabilir.
+- **Kesirli sayı** (`3/4`): − ve + payı vurur, pay 0 olunca ölür. ÷ paydayı böler; payda 1 olursa düz sayıya döner, 0 olursa **TANIMSIZ** olur: oyuncuya koşar, durur, 2 saniye sonra patlar (130 px içindeki oyuncuya hasar, sayılara sıfıra yaklaşma). Tanımsız sayı vurulamaz. Bölüm 12'den itibaren.
+- **Faktöriyel** (`3!`): ilk vuruşta değerine açılır (`3! = 6`), o vuruş hasar vermez. En fazla `4!`. Bölüm 14'ten itibaren.
 
 Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, şifacı 4.–5. bölümden itibaren).
 
@@ -41,21 +45,21 @@ Yeni türler bölümler ilerledikçe açılır (kahve 1. bölümün sonundan, ş
 
 ## Çanta, eşyalar ve Kantin
 
-Üç yuva var: **Ayakkabı · Silgi · Kalem**. Kuşanılan eşyalar kayda yazılır; oyuna hep son kuşanılanlarla girilir. Bölüm seçince önce **Çanta** açılır (ana menüden ve bölüm ekranından da açılır). Çanta kategorilere ayrılır (sekmeler), her eşya tek tek durur: **Kuşan / Çıkar / Sat**. Satış fiyatı alış fiyatının %30'u; kuşanılan eşya satılamaz.
+Kalem kutusunda dört yuva var: **Ayakkabı · Silgi · Kalem · Hesap makinesi**; altında mantar panoda **3 yapışkan not** yuvası. Kuşanılan eşyalar kayda yazılır; oyuna hep son kuşanılanlarla girilir. Bölüm seçince önce **Çanta** açılır (ana menüden ve bölüm ekranından da açılır). Çanta kategorilere ayrılır (sekmeler), her eşya tek tek durur: **Kuşan / Çıkar / Sat**. Satış fiyatı taban fiyatın %30'u; kuşanılan eşya satılamaz.
 
 ### Nadirlik
 
 Her eşya tipi 7 nadirliğin hepsinde çıkabilir; nadirlik arttıkça etki büyür (çarpan).
 
-| Nadirlik | Şans | Etki çarpanı | Kantin fiyatı |
-|---|---|---|---|
-| Dandik | %31,6 | ×0,6 | 15 |
-| Sıradan | %25,3 | ×0,8 | 30 |
-| Sıradışı | %19,0 | ×1 | 60 |
-| Nadir | %12,7 | ×1,25 | 120 |
-| Epik | %6,3 | ×1,5 | 250 |
-| Efsanevi | %3,8 | ×1,8 | 500 |
-| Legendary | %1,3 | ×2,2 | 1000 |
+| Nadirlik | Şans | Etki çarpanı | Taban fiyat | Kantin fiyatı (+%20) |
+|---|---|---|---|---|
+| Dandik | %31,6 | ×0,6 | 15 | 18 |
+| Sıradan | %25,3 | ×0,8 | 30 | 36 |
+| Sıradışı | %19,0 | ×1 | 60 | 72 |
+| Nadir | %12,7 | ×1,25 | 120 | 144 |
+| Epik | %6,3 | ×1,5 | 250 | 300 |
+| Efsanevi | %3,8 | ×1,8 | 500 | 600 |
+| Mitik | %1,3 | ×2,2 | 1000 | 1200 |
 
 Kalemlerde nadirlik − ve + gücüne +0/+0/+1/+1/+2/+3/+4, ÷ bölenine +0/+0/+0/+1/+1/+1/+2 ekler.
 
@@ -85,8 +89,25 @@ Toplam hasar azaltma en fazla %60.
 - Tip eşit şansla, nadirlik yukarıdaki tabloyla seçilir. Düşen eşya kendi görseliyle, nadirlik renginde parlayarak görünür; alınınca çantaya girer.
 
 ### Kantin
-- Gerçek saate göre **her 10 dakikada** vitrin değişir: 1 ayakkabı, 1 silgi, 1 kalem. Nadirlik aynı tabloyla gelir; her biri o 10 dakikada bir kez alınabilir.
+- Gerçek saate göre **her 10 dakikada** vitrin değişir: 1 ayakkabı, 1 silgi, 1 kalem, 1 hesap makinesi, 1 yapışkan not. Nadirlik aynı tabloyla gelir; her biri o 10 dakikada bir kez alınabilir.
 - Para bölüm bitirerek kazanılır; fazlalar çantadan satılır.
+- Yetenek ağacı da Kantin'de parayla sıfırlanır: 200 × (sıfırlama sayısı + 1).
+
+### Yapışkan notlar ve hesap makinesi
+
+- **Notlar** (3 yuva, aynı tür iki kez takılabilir; Sıradışı değerleri): XP notu +%6 XP · Boss notu bosslara +%6 hasar · Para notu +%8 para · Can notu dalga sonunda +4 can · Mermi notu ÷ dolumu %8 hızlı · Kombo notu tek/çift kombosu 1 öldürme kısa (Efsanevi ve üstünde 2).
+- **Hesap makinesi** bomba gibi atılır: kısa basınca yakına, basılı tuttukça (en fazla 1 sn) uzağa düşer. Patlama alanındaki bütün sayılar sıfıra yaklaşır; oyuncuya zarar vermez.
+
+| Model | Güç (Sıradışı) | Yarıçap | Bekleme |
+|---|---|---|---|
+| Cep | 20 | 150 | 20 sn |
+| Bilimsel | 12, önce ÷2 | 140 | 24 sn |
+| Grafik | 32 | 190 | 32 sn |
+
+### Birleştirme ve setler
+
+- Aynı tip ve nadirlikte **5 eşya → 1 üst nadirlik**. Mitik birleştirilemez, kuşanılmış eşya birleştirmeye girmez.
+- **İsimli setler** (ayakkabı + silgi + kalem, nadirlik fark etmez): Sınav (Bot · Beyaz · 0.7), Koşu (Spor · Hamur · 0.5), Mürekkep (Bot · Kauçuk · Dolma), Ressam (Spor · Beyaz · Fırça uçlu), Fosforlu (Kösele · Beyaz · Fosforlu), Tükenmez (Kösele · Hamur · Tükenmez). Bonuslar çanta ekranında yazar.
 
 Eski sürümlerdeki eşyalar paraya çevrildi.
 
@@ -100,7 +121,7 @@ Eski sürümlerdeki eşyalar paraya çevrildi.
 
 - Düşen eşya kendi el çizimi görseliyle ve adıyla görünür; etrafı nadirlik renginde parlar, nadirlik arttıkça ışık sütunu uzar (epik/efsanevide kıvılcımlar). Eşyalar düştükleri yerde kalır, kaybolmaz; gidip almak gerekir. Alınan eşya envantere gider.
 - Her öldürmede %3 eşya düşme şansı. Kombolar ve bosslar **kesin 1 eşya** düşürür (ikiz bosslarda sonuncusu ölünce 1 tane). Kombo/boss düşüşü %3'ten bağımsızdır.
-- Hangi eşyanın düşeceği: aynı nadirlikteki her kalem ve eşya **eşit** şansla düşer; şans yalnızca nadirliğe göre azalır. Eşya başına ağırlık Sıradan 20, Nadir 9, Epik 3, Efsanevi 1. Bugünkü 13 eşyayla bir düşüşte her biri: Sıradan ~%18,5, Nadir ~%8,3, Epik ~%2,8, Efsanevi ~%0,93.
+- Hangi eşyanın düşeceği: aynı nadirlikteki her kalem ve eşya **eşit** şansla düşer; şans yalnızca nadirliğe göre azalır.
 - Üst üste 10 tek ya da 10 çift sayı öldürürsen sonuncusundan kesin bir eşya düşer (altın halkalı) (nadirlik aynı tablodan). 3. öldürmeden sonra oyuncunun üstünde `7 tek kaldı` yazar; kombo bozulursa yazı ve ödül gider. Normal %3 şans bundan etkilenmez. Boss ve üslü sayı parçaları komboya sayılmaz.
 - **Asal sayı kombosu**: üst üste 2 pozitif asal sayı öldürünce oyuncunun üstünde `Asal sayı kombosu` yazar. Kombo sürdükçe sonraki her asal sayıdan %100 eşya düşer. Asal olmayan (negatif, 0, 1 dahil) bir öldürme komboyu bozar. Sayının başlangıç değerine bakılır.
 
@@ -152,7 +173,17 @@ Eski sürümlerdeki eşyalar paraya çevrildi.
 - **Yangın**: yerdeki alevlere ya da ateş toplarına dokunan oyuncu yanar; birkaç saniye can kaybetmeye devam eder (zırhla azalır). Yangınlar birkaç saniyede söner.
 - 5. ve 10. dalga bossları her bölümde farklı ikili olacak şekilde seçilir. Dünya finalleri: Şişko, Alev, Koşucu, Boğa, Zombi, Ninja, Ejder, İkiz, Kral, Dev.
 - Bosslarda ÷ zırhı: tek ÷ vuruşu başlangıç değerinin en fazla %12'sini götürür.
-- Bölümü ilk kez geçmek +1 yetenek puanı verir. Para bölüm numarasıyla artar (25 + 5×bölüm); ölünce geçilen dalga oranında verilir. İlerleme `localStorage`'da (`sm_save_v1`).
+- Bölümü ilk kez geçmek +1 yetenek puanı verir (yetenek ağacında harcanır). Para bölüm numarasıyla artar (25 + 5×bölüm); ölünce geçilen dalga oranında verilir. İlerleme `localStorage`'da (`sm_save_v1`).
+
+## Yetenek ağacı
+
+Defter sayfasına kalemle çizilmiş üç dal: **Kalem** (keskin uç, çift vuruş, yedek mermi, hızlı dolum, boss kırıcı; imza: kırmızı kalem), **Kapak** (can, hız, zırh, yangın direnci; imza: atılma), **Çanta** (XP mıknatısı, eşya şansı, harçlık, harita ustası; imza: kopya kâğıdı). Kademe maliyeti 1-1-2-2-3, imza 5 puan, toplam 107 puan. Puan bölümleri ilk kez geçmekten, günlük meydan okumadan ve bazı başarımlardan gelir. Ayrıntılı tablo: [docs/yetenek-ve-yenilikler.md](docs/yetenek-ve-yenilikler.md).
+
+## Modlar ve başarımlar
+
+- **Sonsuz mod**: dalgalar bitmez, sayılar yavaş yavaş çoğalır ve hızlanır, her 10. dalga boss. Skor ve en uzun dalga kaydedilir. Yetenek puanı vermez, eşya düşme şansı %50 düşük.
+- **Günlük**: tarihten üretilen bölüm ve günün kuralı (Kahve, Asal, Bölme, Cetvel yağmuru, Hızlı sayılar, Kesir). Günde bir kez geçince +1 yetenek puanı ve para; rekor yalnızca cihazda.
+- **Başarımlar**: 33 başarım; ödül para, eşya ya da (8 tanesinde) yetenek puanı. Kazanınca ekranda not çıkar.
 
 ## Yayın
 
@@ -166,4 +197,4 @@ python -m http.server 8765
 
 `?nointro` açılış animasyonunu atlar, `?debug` test için `window.__sm` kancasını açar.
 
-Her yay�nda `index.html` i�indeki `game.js?v=N` ve `style.css?v=N` numaras�n� bir art�r; `_headers` da taray�c�lar�n dosyalar� her a��l��ta yeniden kontrol etmesini sa�lar.
+Her yayında `index.html` içindeki `game.js?v=N` ve `style.css?v=N` numarasını bir artır; `_headers` da tarayıcıların dosyaları her açılışta yeniden kontrol etmesini sağlar.
