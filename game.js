@@ -46,7 +46,7 @@
   // Silah gücü: seviye + kalemin nadirlik bonusu, uçlu kalemlerde ölçek (0.5 az, 0.7 çok)
   const wPow = (i, lv) => {
     const g = S && S.gm, base = (i < 2 ? lv : lv + 1) + (g ? g.pow[i] : 0);
-    return Math.max(i < 2 ? 1 : 2, Math.round(base * (g ? g.scale : 1)));
+    return Math.max(i < 2 ? 1 : 2, Math.round(base * (g ? g.scale : 1) * (g && i < 2 ? g.pm || 1 : 1)));
   };
   const wLabel = (i, lv) => WEAPONS[i].sym + wPow(i, lv);
   const WEAPON_DESC = [
@@ -68,7 +68,8 @@
   // ---------- bölümler ----------
   // 10 dünya × 10 bölüm = 100 bölüm. Her bölümde 10 dalga; 5. ve 10. dalga boss.
   const WORLD_N = 10, PER_WORLD = 10, STAGES = WORLD_N * PER_WORLD, WAVES = 10;
-  const isBossWave = w => w === 5 || w === 10;
+  // sonsuz modda her 10. dalga boss
+  const isBossWave = w => (S && S.endless ? w % 10 === 0 : w === 5 || w === 10);
   const worldOf = s => Math.ceil(s / PER_WORLD);
   const inWorld = s => ((s - 1) % PER_WORLD) + 1;
   // Her dünyanın kâğıdı, rengi ve öne çıkan düşman/nesneleri farklı.
@@ -77,13 +78,13 @@
     { name: 'Çizgili Sayfa', paper: 'lined', tint: null, feat: {} },
     { name: 'Kareli Sayfa', paper: 'grid', tint: 'rgba(170,215,255,0.14)', feat: { coffee: 3, flip: 2 } },
     { name: 'Mutlak Vadi', paper: 'dotted', tint: 'rgba(255,225,190,0.22)', feat: { abs: 5 } },
-    { name: 'Üs Ormanı', paper: 'legal', tint: null, feat: { pow: 5 } },
+    { name: 'Üs Ormanı', paper: 'legal', tint: null, feat: { pow: 5, fact: 4 } },
     { name: 'Şifacı Kampı', paper: 'plain', tint: 'rgba(190,240,200,0.2)', feat: { heal: 4 } },
-    { name: 'Değişken Çarşısı', paper: 'grid', tint: 'rgba(255,190,225,0.16)', feat: { flip: 5, grow: 4 } },
+    { name: 'Değişken Çarşısı', paper: 'grid', tint: 'rgba(255,190,225,0.16)', feat: { flip: 5, grow: 4, frac: 4 } },
     { name: 'Tuzak Bahçesi', paper: 'dotted', tint: 'rgba(200,190,255,0.2)', feat: { coffee: 2 }, zeros: 3 },
     { name: 'Cetvel Çölü', paper: 'legal', tint: 'rgba(255,200,140,0.18)', feat: { grow: 2 }, objR: 2 },
     { name: 'Zımba Fabrikası', paper: 'plain', tint: 'rgba(190,200,215,0.28)', feat: { heal: 2, abs: 2 }, objS: 0.3, objC: 0.25 },
-    { name: 'Silgi Kalesi', paper: 'lined', tint: 'rgba(255,170,190,0.18)', feat: { coffee: 2, abs: 2, pow: 2, heal: 2, flip: 2, grow: 2 }, zeros: 1, objR: 1, objS: 0.15 },
+    { name: 'Silgi Kalesi', paper: 'lined', tint: 'rgba(255,170,190,0.18)', feat: { coffee: 2, abs: 2, pow: 2, heal: 2, flip: 2, grow: 2, frac: 2, fact: 2 }, zeros: 1, objR: 1, objS: 0.15 },
   ];
   // Dünyanın içindeki 10 bölümün her birinin kendi çarpanı var: 100 bölümün hepsi ayrı bir karışım.
   const STAGE_MODS = [
@@ -170,7 +171,12 @@
   // ---------- kayıt ----------
   const SAVE_KEY = 'sm_save_v1';
   // level / xp / wlv / pending: oyuncu seviyesi, silah geliştirmeleri ve henüz seçilmemiş yükseltmeler bölümler arası kalıcıdır
-  const defaultSave = () => ({ unlocked: 1, cleared: [], sp: 0, money: 0, level: 1, xp: 0, wlv: [1, 1, 1], pending: 0 });
+  // skills: { id: kademe }, resets: kaç kez sıfırlandı, stats: başarım sayaçları, ach: { id: true },
+  // endlessBest/endlessWave: sonsuz mod rekoru, daily: { day, done, best }
+  const defaultSave = () => ({
+    unlocked: 1, cleared: [], sp: 0, money: 0, level: 1, xp: 0, wlv: [1, 1, 1], pending: 0,
+    skills: {}, resets: 0, stats: {}, ach: {}, endlessBest: 0, endlessWave: 0, daily: null,
+  });
   function loadSave() {
     try {
       const s = JSON.parse(localStorage.getItem(SAVE_KEY));
@@ -261,6 +267,8 @@
       waveTime: 0, waveLeft: 0,
       combo: { par: -1, n: 0, fade: 0 },
       gm: null, inks: [], scuffs: [], putty: 0, shotN: 0, scuffD: 0,
+      time: 0, endless: false, daily: null,
+      calcs: [], calcCD: 0, calcHold: null, dashT: 0, dashCD: 0, redN: 0, revived: false,
       fires: [], burnT: 0, burnTick: 0,   // tek/çift kombosu: par 0 = çift, 1 = tek
       prime: 0,                            // üst üste öldürülen pozitif asal sayı sayısı
       buffs: { rapid: 0, shield: 0 },
@@ -391,7 +399,10 @@
         add('grow', s >= 3 || (s === 2 && w >= 6));
         add('abs', s >= 3 || (s === 2 && w >= 6));
         add('pow', s >= 4 || (s === 3 && w >= 6));
+        add('frac', s >= 12);
+        add('fact', s >= 14);
         add('heal', (s >= 5 || (s === 4 && w >= 6)) && healers < 1 + Math.floor(s / 20) + (c.world.feat.heal ? 2 : 0));
+        if (S.daily && S.daily.rule === 'kesir') for (let q = 0; q < 8; q++) pool.push('frac');   // günlük kural: kesir günü
         if (pool.length) kind = pool[randi(0, pool.length - 1)];
         if (kind === 'heal') healers++;
       }
@@ -405,13 +416,27 @@
     return out;
   }
 
+  // Sonsuz mod: dalga ilerledikçe bölüm zorluğu yükselir; 60. dalgadan sonra kalabalık ve hız ayrıca artar
+  function endlessCfg(w) {
+    const s = Math.min(STAGES, 1 + Math.floor((w - 1) * 1.2));
+    const c = stageCfg(s), over = Math.max(0, w - 60);
+    c.count *= 1 + over * 0.02; c.spd *= 1 + over * 0.008; c.mult *= 1 + over * 0.01;
+    return { s, c };
+  }
+  const ENDLESS_BOSS = w => (w % 50 === 0 ? 'dev' : BOSS_ROTATION[(w / 10 - 1) % BOSS_ROTATION.length]);
   function startWave(hurried) {
     S.wave++;
+    if (S.endless) {
+      const { s, c } = endlessCfg(S.wave);
+      S.stage = s; S.cfg = c;
+      if (c.world.paper !== paper || c.world.tint !== tint) { paper = c.world.paper; tint = c.world.tint; }
+      if (S.wave > save.endlessWave) { save.endlessWave = S.wave; achCheck(); }
+    }
     S.resolved = 0;
     S.waveActive = true;
-    S.waveTime = S.waveLeft = isBossWave(S.wave) ? 0 : waveDuration(S.stage, S.wave);
+    S.waveTime = S.waveLeft = isBossWave(S.wave) ? 0 : waveDuration(S.stage, S.endless ? 5 : S.wave);
     if (isBossWave(S.wave)) {
-      const type = bossFor(S.stage, S.wave);
+      const type = S.endless ? ENDLESS_BOSS(S.wave) : bossFor(S.stage, S.wave);
       S.spawnQueue = [];
       S.bossPending = type;
       S.waveTotal = BOSS_TYPES[type].twins ? 2 : 1;
@@ -422,8 +447,8 @@
       S.spawnQueue = genWave(S.wave);
       S.waveTotal = S.spawnQueue.filter(q => q.kind !== 'zero').length;
       S.spawnT = 1.5;
-      const hint = S.stage === 1 ? WAVE_HINTS[S.wave] : (S.wave === 1 ? `${S.cfg.world.name} · ${S.cfg.mod.name}` : '');
-      S.banner = { text: `Dalga ${S.wave}/${WAVES}`, sub: hurried ? 'Süre doldu! Eskiler 2× hızlı' : (hint || `${S.waveTime} saniye`), t: 0, life: 2.0 };
+      const hint = S.endless ? (S.wave === 1 ? 'Sonsuz mod: ne kadar dayanırsın?' : '') : S.daily && S.wave === 1 ? `Günün kuralı: ${S.daily.name}` : S.stage === 1 ? WAVE_HINTS[S.wave] : (S.wave === 1 ? `${S.cfg.world.name} · ${S.cfg.mod.name}` : '');
+      S.banner = { text: S.endless ? `Dalga ${S.wave}` : `Dalga ${S.wave}/${WAVES}`, sub: hurried ? 'Süre doldu! Eskiler 2× hızlı' : (hint || `${S.waveTime} saniye`), t: 0, life: 2.0 };
       Snd.wave();
     }
   }
@@ -476,6 +501,8 @@
     coffee: ['Kahve lekesi', 'Leke kuruyunca sayı görünür'],
     flip: ['± Değişken sayı', '2 sn artı, 2 sn eksi'],
     grow: ['Büyüyen sayı', 'Bekledikçe sıfırdan uzaklaşır'],
+    frac: ['Kesirli sayı', '± payı, ÷ paydayı vurur. Payda 0: TANIMSIZ!'],
+    fact: ['Faktöriyel', 'Vurunca açılır: 3! = 6'],
   };
 
   // Kalabalığın ortası: rastgele bir düşmanın yanı
@@ -503,11 +530,21 @@
     else if (q.kind === 'coffee') e = spawnEnemy(q.v, null, { coffee: 10 });
     else if (q.kind === 'grow') e = spawnEnemy(q.v, null, { grow: true, growT: GROW_START, growAge: 0, growPulse: 0 });
     else if (q.kind === 'flip') e = spawnEnemy(Math.abs(q.v), null, { flip: true, flipT: FLIP_TIME, flipAnim: 0 });
+    else if (q.kind === 'frac') {
+      // pay: dalganın sayısı kadar; payda 2..9
+      const den = randi(2, Math.min(9, 4 + Math.floor(S.stage / 15)));
+      e = spawnEnemy(sg * Math.max(1, Math.abs(q.v)), null, { den, den0: den });
+      e.xpVal = xpFor(e.value * den);
+    } else if (q.kind === 'fact') {
+      const n = randi(2, S.stage >= 20 ? 4 : 3);
+      e = spawnEnemy(sg * n, null, { fact: n });
+    }
     else e = spawnEnemy(q.v);
     if (e.heal) e.spd = Math.min(45, (16 + S.wave) * S.cfg.spd);
     if (e.trap) e.spd = 14;
     if (q.wave) e.wave = q.wave;
     if (q.rage && !e.trap) { e.rage = true; e.spd *= 2; }
+    if (S.daily && S.daily.rule === 'kahve' && !e.trap && !e.coffee) e.coffee = 10;   // günlük kural: kahve günü
     if (q.kind !== 'n' && !S.seen[q.kind]) {
       S.seen[q.kind] = true;
       const [t, sub] = KIND_HINTS[q.kind];
@@ -521,6 +558,8 @@
   const powBase = e => (e.value < 0 ? MINUS : '') + e.base;
   function enemyRadius(e) {
     if (e.boss) return e.r;
+    if (e.den != null) return 26 + Math.max(fmt(e.value).length, String(e.den).length) * 9;
+    if (e.fact) return radiusFor(e.value) + 8;
     if (e.base && e.exp) return 22 + powBase(e).length * 10 + 8;
     if (e.armor > 0) return 30 + absText(e).length * 10;
     return radiusFor(e.value);
@@ -598,6 +637,8 @@
   // ---------- oyun olayları ----------
   function killEnemy(e) {
     e.dead = true;
+    stat('kills');
+    if (e.boss) stat('bossKills');
     if (!e.minion && e.wave === S.wave) S.resolved++;
     burst(e.x, e.y, e.boss ? 50 : 18, e.boss ? '#e0407a' : INK);
     addPart('ghost', e.x, e.y, 0, 0, e.boss ? 0.9 : 0.45, INK, e.boss ? 110 : 46, { text: '0' });
@@ -626,17 +667,19 @@
   // Tek/çift kombosu: aynı türden 10 öldürme = kesin eşya. Yazı 3. öldürmede çıkar.
   const COMBO_GOAL = 10, COMBO_SHOW = 3;
   // Asal sayı kombosu: 2 pozitif asal üst üste = kombo; sonraki her asal kesin eşya düşürür.
-  const PRIME_START = 2;
+  const PRIME_START_N = 2;
+  const primeStart = () => (S.daily && S.daily.rule === 'asal' ? 1 : PRIME_START_N);   // günlük kural: asal günü
   const isPrime = n => { if (n < 2 || n % 1) return false; for (let d = 2; d * d <= n; d++) if (n % d === 0) return false; return true; };
   function primeKill(e) {
     if (!isPrime(e.v0)) {
-      if (S.prime >= PRIME_START) addLabel(S.px, S.py - 136, 'Asal kombo bozuldu', '#8a8580', 20);
+      if (S.prime >= primeStart()) addLabel(S.px, S.py - 136, 'Asal kombo bozuldu', '#8a8580', 20);
       S.prime = 0;
       return;
     }
     S.prime++;
-    if (S.prime === PRIME_START) { addLabel(S.px, S.py - 136, 'Asal sayı kombosu!', '#d69a00', 24); Snd.select(); }
-    else if (S.prime > PRIME_START) {
+    statMax('primeMax', S.prime - primeStart());
+    if (S.prime === primeStart()) { addLabel(S.px, S.py - 136, 'Asal sayı kombosu!', '#d69a00', 24); Snd.select(); }
+    else if (S.prime > primeStart()) {
       dropPerma(e.x, e.y);
       addLabel(e.x, e.y - 40, `${e.v0} asal!`, '#d69a00', 24);
     }
@@ -650,10 +693,11 @@
       C.par = par; C.n = 1;
     }
     if (C.n === COMBO_SHOW) Snd.select();
-    if (C.n >= COMBO_GOAL) {
+    if (C.n >= COMBO_GOAL - (S.gm ? S.gm.combo : 0)) {
       dropPerma(e.x, e.y);
-      popup(e.x, e.y - 50, [{ text: `${COMBO_GOAL} ${par ? 'tek' : 'çift'}!`, color: '#d69a00', size: 34, font: NUM_FONT }, { text: 'Kalıcı eşya düştü', color: INK, size: 20, font: UI_FONT }], 1.4);
+      popup(e.x, e.y - 50, [{ text: `${C.n} ${par ? 'tek' : 'çift'}!`, color: '#d69a00', size: 34, font: NUM_FONT }, { text: 'Kalıcı eşya düştü', color: INK, size: 20, font: UI_FONT }], 1.4);
       C.par = -1; C.n = 0;
+      stat('combos');
     }
   }
 
@@ -680,15 +724,91 @@
 
   // Değeri sıfıra doğru `amt` kadar götürür (pergel çemberi). Zırhı ve üssü önce bozar.
   function nudge(e, amt) {
-    if (e.dead || e.trap || e.write < 1) return;
+    if (e.dead || e.trap || e.undef || e.write < 1) return;
     if (e.paint) amt *= 2;
     if (e.armor > 0) { breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, 0); return; }
+    if (e.fact) { openFact(e); return; }
+    if (e.undef) return;
     const v = e.value, nv = Math.abs(v) <= amt ? 0 : v - Math.sign(v) * amt;
     e.prev = v; e.value = nv; e.change = 1; e.pop = e.boss ? 0.4 : 0.8; e.flash = 1;
     e.r = enemyRadius(e);
     addLabel(e.x, e.y - 30, `${fmt(v)}→${fmt(nv)}`, '#0f7f8f', 20);
     if (nv === 0) killEnemy(e);
+  }
+
+  // Faktöriyel açılır: n! değerine dönüşür (o vuruş hasar vermez)
+  const factorial = n => (n <= 1 ? 1 : n * factorial(n - 1));
+  function openFact(e) {
+    const n = e.fact, sg = Math.sign(e.value) || 1, f = sg * factorial(n);
+    e.fact = null; e.prev = e.value; e.value = f; e.v0 = f; e.change = 1; e.pop = 1; e.flash = 0.6;
+    e.r = enemyRadius(e);
+    addLabel(e.x, e.y - e.r - 10, `${n}! = ${factorial(n)}`, '#0f7f8f', 26);
+    burst(e.x, e.y, 8, '#0f7f8f');
+    Snd.mark();
+    stat('factOpen');
+  }
+
+  // Kesirli sayı: − ve + payı sıfıra yaklaştırır (pay 0 = ölür), ÷ paydayı böler (payda 0 = TANIMSIZ!)
+  function fracHit(e, i, p, mul, s) {
+    const v = e.value;
+    if (i < 2) {
+      const step = p * mul;
+      let nv = i === 0 ? v - step : v + step;
+      if ((v > 0 && nv < 0) || (v < 0 && nv > 0)) nv = 0;
+      e.prev = v; e.value = nv; e.change = 1; e.pop = 1; e.flash = 1; e.r = enemyRadius(e);
+      addLabel(s.x, s.y - 14, `pay ${(i === 0 ? MINUS : '+') + step}`, RED, 22);
+      Snd.hit(nv);
+      if (nv === 0) { addLabel(e.x, e.y - 40, `0/${e.den} = 0`, '#0f7f8f', 24); stat('fracKills'); killEnemy(e); }
+      return;
+    }
+    const d = e.den, nd = mul > 1 ? Math.trunc(Math.trunc(d / p) / p) : Math.trunc(d / p);
+    e.den = nd; e.pop = 1; e.flash = 1; e.r = enemyRadius(e);
+    addLabel(s.x, s.y - 14, `payda ÷${p}`, RED, 22);
+    Snd.hit(nd);
+    if (nd === 0) undefine(e);
+    else if (nd === 1) {
+      // n/1 = n: düz sayıya dönüşür
+      e.den = null; e.change = 1; e.prev = v; e.r = enemyRadius(e);
+      addLabel(e.x, e.y - 40, `${fmt(v)}/1 = ${fmt(v)}`, '#0f7f8f', 24);
+    }
+  }
+  // Payda sıfır: sayı tanımsız olur, oyuncuya koşar, durur, 2 sn sonra patlar
+  const UNDEF_RUN = 2.5, UNDEF_ARM = 2, UNDEF_R = 130;
+  function undefine(e) {
+    e.undef = { phase: 'run', t: 0 }; e.den = 0;
+    e.chain = null; e.slowT = 0;
+    popup(e.x, e.y - 70, [{ text: 'TANIMSIZ!', color: '#8e44d8', size: 36, font: NUM_FONT }, { text: `${fmt(e.value)}/0 · kaç!`, color: INK, size: 20, font: UI_FONT }], 1.4);
+    burst(e.x, e.y, 14, '#8e44d8');
+    S.shake = Math.max(S.shake, 8);
+    Snd.wrong();
+    stat('undef');
+  }
+  function updateUndef(e, dt) {
+    const U = e.undef, cx = S.px, cy = S.py - 20, dx = cx - e.x, dy = cy - e.y, d = Math.hypot(dx, dy) || 1;
+    U.t += dt;
+    if (U.phase === 'run') {
+      const sp = Math.max(150, e.spd * 2.4);
+      e.vx += (dx / d * sp - e.vx) * Math.min(1, dt * 5); e.vy += (dy / d * sp - e.vy) * Math.min(1, dt * 5);
+      if (Math.random() < dt * 20) addPart('dot', e.x + rand(-12, 12), e.y + rand(-12, 12), rand(-40, 40), rand(-40, 40), 0.3, '#8e44d8', 3);
+      if (U.t >= UNDEF_RUN || d < 90) { U.phase = 'arm'; U.t = 0; }
+    } else {
+      e.vx *= Math.pow(0.02, dt); e.vy *= Math.pow(0.02, dt);
+      const beat = Math.floor(U.t * (4 + U.t * 6));
+      if (beat !== U.beat) { U.beat = beat; Snd.tone(900 + U.t * 300, 0.04, 'square', 0.035); }
+      if (U.t >= UNDEF_ARM) undefBoom(e);
+    }
+  }
+  function undefBoom(e) {
+    S.shake = Math.max(S.shake, 18);
+    Snd.noise(0.45, 0.12, 500); Snd.tone(90, 0.35, 'sawtooth', 0.08, -40);
+    addPart('ring', e.x, e.y, 0, 0, 0.5, '#8e44d8', 10, { grow: UNDEF_R });
+    for (let k = 0; k < 6; k++) { const a = rand(0, Math.PI * 2); addPart('label', e.x, e.y, Math.cos(a) * 170, Math.sin(a) * 170, 0.6, '#8e44d8', 22, { text: ['∞', '?', '/0', '#'][k % 4] }); }
+    if (Math.hypot(S.px - e.x, S.py - 20 - e.y) < UNDEF_R + 20) { S.iframes = 0; damagePlayer(Math.round(18 * S.cfg.dmg)); }
+    const amt = 8 + Math.round(S.stage * 0.2);
+    for (const n of S.enemies.slice()) if (n !== e && !n.dead && Math.hypot(n.x - e.x, n.y - e.y) < UNDEF_R + n.r * 0.4) nudge(n, amt);
+    e.undef = null;
+    if (!e.dead) killEnemy(e);
   }
 
   function breakArmor(e) {
@@ -729,13 +849,16 @@
     }
     if (e.armor > 0) { addLabel(s.x, s.y - 14, wLabel(i, S.wlv[i]), '#8a8580', 20); breakArmor(e); return; }
     if (e.base && e.exp) { openPower(e, dir); return; }
+    if (e.fact) { openFact(e); return; }
+    if (e.den != null) { fracHit(e, i, p, e.paint ? 2 : 1, s); if (g.paint && s.color) e.paint = s.color; return; }
     const v = e.value;
     // boyalı sayı 2× hasar alır
     let mul = e.paint ? 2 : 1;
     if (g.paint && s.color) { e.paint = s.color; }
     let nv, label;
     if (i < 2) {
-      const step = p * mul;
+      let step = p * mul;
+      if (e.boss && g.bossDmg) step = Math.round(step * (1 + g.bossDmg / 100));   // boss notu
       nv = i === 0 ? v - step : v + step;
       // doğru yöne vuruş sıfırı geçmez: sıfırda durur
       if ((v > 0 && nv < 0) || (v < 0 && nv > 0)) nv = 0;
@@ -746,7 +869,7 @@
       label = '÷' + p + (mul > 1 ? ' ×2' : '');
       // bossların ÷ zırhı: tek vuruşta başlangıç değerinin en fazla %12'si gider
       if (e.boss) {
-        const cap = Math.max(1, Math.round(Math.abs(e.v0) * 0.12));
+        const cap = Math.max(1, Math.round(Math.abs(e.v0) * g.bossCap));
         if (Math.abs(v - nv) > cap) { nv = v - Math.sign(v) * cap; label = `÷${p} (zırh)`; }
       }
     }
@@ -775,7 +898,7 @@
     addPart('ring', src.x, src.y, 0, 0, 0.4, col, 10, { grow: SPLASH_R - 10 });
     for (let k = 0; k < 16; k++) { const a = rand(0, Math.PI * 2), sp = rand(120, 300); addPart('dot', src.x, src.y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.6), col, rand(2.5, 5)); }
     for (const n of S.enemies.slice()) {
-      if (n === src || n.dead || n.boss || n.trap || n.armor > 0 || (n.base && n.exp) || n.write < 1) continue;
+      if (n === src || n.dead || n.boss || n.trap || n.armor > 0 || (n.base && n.exp) || n.den != null || n.fact || n.undef || n.write < 1) continue;
       if (Math.hypot(n.x - src.x, n.y - src.y) > SPLASH_R + n.r * 0.5) continue;
       const v = n.value, full = plainResult(v, i, p), delta = v - full;
       if (!delta) continue;
@@ -794,7 +917,7 @@
   }
 
   function hurtPlayer(e) {
-    if (S.iframes > 0 || e.trap) return;
+    if (S.iframes > 0 || e.trap || e.undef) return;
     const cx = S.px, cy = S.py - 20;
     const a = Math.atan2(e.y - cy, e.x - cx);
     const horn = e.boss && e.dashState === 2 && e.A.horn;   // boynuz darbesi: daha sert vurur, daha uzağa fırlatır
@@ -821,7 +944,7 @@
     burst(cx, cy, 12, RED);
     addLabel(cx, cy - 60, MINUS + dmg, RED, 28);
     Snd.hurt();
-    if (S.hp <= 0) gameOver();
+    if (S.hp <= 0) playerDown();
   }
 
   function gainXP(n) {
@@ -874,6 +997,126 @@
     }
     Snd.shoot();
     S.fireCD = FIRE_CD * fireMul();
+    S.redN = (S.redN || 0) + 1;
+    if (g.red && S.redN % 10 === 0) redPen();
+  }
+
+  // ---------- hesap makinesi bombası ----------
+  // Kısa basınca yakına (110 px), basılı tuttukça uzağa (1 sn'de 380 px) atılır. Yere düşünce ekranı yanıp söner ve patlar.
+  const CALC_MIN = 110, CALC_MAX = 380, CALC_HOLD = 1, CALC_FLY = 0.55, CALC_FUSE = 0.6;
+  function startCalcHold(id) {
+    if (S.mode !== 'play' || !S.gm || !S.gm.calc || S.calcHold) return;
+    if (S.calcCD > 0) { Snd.empty(); addLabel(S.px, S.py - 90, `${Math.ceil(S.calcCD)} sn`, '#8a8580', 20); return; }
+    S.calcHold = { id, t: 0 };
+  }
+  function calcAim() {
+    const sh = shoulder();
+    if (S.pointer.mouse && S.pointer.inPlay && !S.aimTouch) return Math.atan2(S.pointer.y + S.cam.y - sh.y, S.pointer.x + S.cam.x - sh.x);
+    if (S.aimTouch) { const a = aimInfo(); return Math.atan2(a.y - sh.y, a.x - sh.x); }
+    const t = nearestEnemy(sh);
+    return t ? Math.atan2(t.y - sh.y, t.x - sh.x) : S.aim;
+  }
+  function calcTarget() {
+    const k = clamp(S.calcHold.t / CALC_HOLD, 0, 1), d = lerp(CALC_MIN, CALC_MAX, k), a = calcAim();
+    return { x: S.px + Math.cos(a) * d, y: S.py + 10 + Math.sin(a) * d };
+  }
+  function releaseCalc(id) {
+    if (!S.calcHold || (id !== undefined && S.calcHold.id !== id)) return;
+    const to = calcTarget(), C = S.gm.calc;
+    S.calcHold = null;
+    if (S.mode !== 'play') return;
+    S.calcs.push({ x0: S.px, y0: S.py - 30, x: S.px, y: S.py - 30, x1: to.x, y1: to.y, t: 0, spin: rand(-8, 8), C });
+    S.calcCD = C.cd;
+    stat('calcs');
+    Snd.tone(500, 0.12, 'triangle', 0.05, 300);
+  }
+  function updateCalcs(dt) {
+    if (S.calcCD > 0) S.calcCD = Math.max(0, S.calcCD - dt);
+    if (S.calcHold) S.calcHold.t += dt;
+    for (const b of S.calcs) {
+      b.t += dt;
+      const k = clamp(b.t / CALC_FLY, 0, 1);
+      b.x = lerp(b.x0, b.x1, k); b.y = lerp(b.y0, b.y1, k);
+      b.h = Math.sin(k * Math.PI) * 90;
+      if (k >= 1 && !b.landed) { b.landed = true; Snd.tone(300, 0.05, 'square', 0.04); addPart('ring', b.x, b.y, 0, 0, 0.3, '#8a8580', 6, { grow: 30 }); }
+      if (b.landed) {
+        const f = b.t - CALC_FLY, beat = Math.floor(f * 8);
+        if (beat !== b.beat) { b.beat = beat; Snd.tone(beat % 2 ? 1500 : 1200, 0.04, 'square', 0.03); }
+        if (f >= CALC_FUSE) { b.dead = true; calcBoom(b); }
+      }
+    }
+    S.calcs = S.calcs.filter(b => !b.dead);
+  }
+  function calcBoom(b) {
+    const C = b.C;
+    S.shake = Math.max(S.shake, 16);
+    Snd.noise(0.4, 0.12, 700); Snd.tone(120, 0.3, 'sawtooth', 0.08, -60);
+    addPart('ring', b.x, b.y, 0, 0, 0.5, '#2c2f36', 10, { grow: C.r });
+    addPart('ring', b.x, b.y, 0, 0, 0.35, '#ffe066', 10, { grow: C.r * 0.7 });
+    for (let k = 0; k < 18; k++) { const a = rand(0, Math.PI * 2), sp = rand(120, 360); addPart(k % 2 ? 'line' : 'dot', b.x, b.y, Math.cos(a) * sp, Math.sin(a) * sp, rand(0.3, 0.6), k % 3 ? '#2c2f36' : '#b9c9a3', rand(2, 4)); }
+    // tuş parçaları
+    for (let k = 0; k < 6; k++) { const a = rand(0, Math.PI * 2); addPart('label', b.x, b.y, Math.cos(a) * 160, Math.sin(a) * 160 - 60, 0.6, '#5f5e5a', 18, { text: '0123456789+−×÷='[randi(0, 14)] }); }
+    addPart('label', b.x, b.y - 50, 0, -60, 0.8, INK, 40, { text: C.half ? `÷2 −${C.pow}` : `−${C.pow}` });
+    let n = 0;
+    for (const e of S.enemies.slice()) {
+      if (e.dead || e.trap || e.undef || e.write < 1) continue;
+      if (Math.hypot(e.x - b.x, e.y - b.y) > C.r + e.r * 0.4) continue;
+      // bilimsel: önce ÷2 (düz sayılarda), sonra sıfıra yaklaştır
+      if (C.half && !e.boss && !(e.armor > 0) && !(e.base && e.exp) && e.den == null && !e.fact && Math.abs(e.value) >= 2) {
+        const v = e.value; e.prev = v; e.value = Math.trunc(v / 2); e.r = enemyRadius(e);
+      }
+      nudge(e, C.pow);
+      if (e.dead) n++;
+    }
+    if (n) stat('calcKills', n);
+  }
+  function drawCalcs() {
+    // basılı tutarken: hedef ve yay
+    if (S.calcHold && S.mode === 'play') {
+      const to = calcTarget(), r = S.gm.calc.r;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(44,47,54,0.55)'; ctx.lineWidth = 2; ctx.setLineDash([7, 7]); ctx.lineDashOffset = -clock * 30;
+      ctx.beginPath(); ctx.arc(to.x, to.y, r, 0, Math.PI * 2); ctx.stroke();
+      ctx.fillStyle = 'rgba(255,214,51,0.12)'; ctx.fill();
+      ctx.setLineDash([3, 8]); ctx.beginPath();
+      for (let i = 0; i <= 20; i++) { const k = i / 20, x = lerp(S.px, to.x, k), y = lerp(S.py - 30, to.y, k) - Math.sin(k * Math.PI) * 90; i ? ctx.lineTo(x, y) : ctx.moveTo(x, y); }
+      ctx.stroke(); ctx.setLineDash([]);
+      ctx.restore();
+    }
+    for (const b of S.calcs) {
+      ctx.save();
+      // gölge
+      ctx.fillStyle = 'rgba(0,0,0,0.15)'; ctx.beginPath(); ctx.ellipse(b.x, b.y + 16, 18, 6, 0, 0, Math.PI * 2); ctx.fill();
+      if (b.landed) {
+        const f = (b.t - CALC_FLY) / CALC_FUSE;
+        ctx.strokeStyle = `rgba(212,58,47,${0.25 + f * 0.5})`; ctx.lineWidth = 2.5; ctx.setLineDash([8, 6]);
+        ctx.beginPath(); ctx.arc(b.x, b.y, b.C.r, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+        ctx.fillStyle = `rgba(212,58,47,${0.05 + f * 0.1})`; ctx.fill();
+      }
+      ctx.translate(b.x, b.y - (b.h || 0));
+      ctx.rotate(b.landed ? 0 : b.t * b.spin);
+      const blink = b.landed && Math.floor((b.t - CALC_FLY) * 8) % 2 === 0;
+      drawGearArt(ctx, b.C.type, 1.1);
+      if (blink) { ctx.fillStyle = 'rgba(255,60,40,0.55)'; ctx.fillRect(-12, -19, 24, 10); }
+      ctx.restore();
+    }
+  }
+
+  // Kırmızı kalem (imza yetenek): ekrandaki en büyük düz sayıyı yarıya böler
+  function redPen() {
+    let t = null;
+    for (const e of S.enemies) {
+      if (e.dead || e.boss || e.trap || e.write < 1 || e.armor > 0 || (e.base && e.exp) || e.den != null || e.fact || !onScreen(e)) continue;
+      if (Math.abs(e.value) >= 2 && (!t || Math.abs(e.value) > Math.abs(t.value))) t = e;
+    }
+    if (!t) return;
+    const sh = shoulder(), v = t.value, nv = Math.trunc(v / 2);
+    for (let k = 0; k <= 10; k++) addPart('dot', lerp(sh.x, t.x, k / 10), lerp(sh.y, t.y, k / 10), rand(-20, 20), rand(-20, 20), 0.35, RED, 3);
+    t.prev = v; t.value = nv; t.change = 1; t.pop = 1; t.flash = 1; t.r = enemyRadius(t);
+    addLabel(t.x, t.y - t.r - 16, `✎ ${fmt(v)}÷2`, RED, 24);
+    Snd.tone(1200, 0.08, 'square', 0.04, -500);
+    stat('reds');
+    if (nv === 0) killEnemy(t);
   }
 
   const NEON = ['#f5e400', '#ff3fa4', '#38e04a', '#ff8a00', '#21c7ff'];
@@ -893,13 +1136,13 @@
         for (const e of S.enemies) if (!e.dead && !e.trap && Math.hypot(e.x - k.x, e.y - k.y) < INK_R + e.r * 0.4) nudge(e, k.dmg);
       }
     }
-    S.inks = S.inks.filter(k => k.t < INK_LIFE);
+    S.inks = S.inks.filter(k => k.t < S.gm.inkLife);
   }
 
   function findTarget(x, y) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const d = Math.hypot(e.x - x, e.y - y) - e.r;
       if (d < 55 && d < best) { best = d; target = e; }
     }
@@ -908,7 +1151,7 @@
   function nearestEnemy(from) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const d = Math.hypot(e.x - from.x, e.y - from.y);
       if (d < best) { best = d; target = e; }
     }
@@ -917,7 +1160,7 @@
   function coneTarget(from, dir, cone) {
     let target = null, best = Infinity;
     for (const e of S.enemies) {
-      if (e.dead || e.trap || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
+      if (e.dead || e.trap || e.undef || e.write < 1 || e.ghostA < 0.5 || !onScreen(e)) continue;
       const a = Math.atan2(e.y - from.y, e.x - from.x);
       const da = Math.abs(((a - dir + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
       if (da > cone) continue;
@@ -985,17 +1228,17 @@
   function burnDamage(d) {
     if (S.mode !== 'play' || S.buffs.shield > 0) return;
     const ar = S.gm ? Math.min(60, S.gm.armor) : 0;
-    const dmg = Math.max(1, Math.round(d * (1 - ar / 100)));
+    const dmg = Math.max(1, Math.round(d * S.gm.burn * (1 - ar / 100)));
     S.hp = Math.max(0, S.hp - dmg); S.hurt = Math.max(S.hurt, 0.35);
     addLabel(S.px + rand(-10, 10), S.py - 74, MINUS + dmg, '#ff7a1a', 20);
-    if (S.hp <= 0) gameOver();
+    if (S.hp <= 0) playerDown();
   }
   function updateFires(dt) {
     const fx = S.px, fy = S.py + FOOT_DY;
     for (const f of S.fires) {
       f.t += dt;
       if (f.t < f.life && Math.hypot(fx - f.x, fy - f.y) < f.r + 14) {
-        S.burnT = 2.2;
+        S.burnT = 2.2 * S.gm.burn;
         if (S.iframes <= 0) { damagePlayer(Math.round(6 * S.cfg.dmg)); if (S.mode !== 'play') return; }
       }
     }
@@ -1068,7 +1311,7 @@
       if (b.type === 'fire' && Math.random() < dt * 40) addPart('dot', b.x, b.y, rand(-30, 30), rand(-30, 30), 0.35, b.color, rand(2, 4));
       if (Math.hypot(b.x - cx, b.y - cy) < 26) {
         b.life = 0;
-        if (b.type === 'fire') { S.burnT = 2.2; damagePlayer(Math.round(10 * S.cfg.dmg)); burst(b.x, b.y, 8, b.color); }
+        if (b.type === 'fire') { S.burnT = 2.2 * S.gm.burn; damagePlayer(Math.round(10 * S.cfg.dmg)); burst(b.x, b.y, 8, b.color); }
         else damagePlayer(Math.round(8 * S.cfg.dmg));
         if (S.mode !== 'play') break;
       }
@@ -1162,7 +1405,7 @@
   function healAura(h) {
     h.healPulse = 1;
     for (const o of S.enemies) {
-      if (o === h || o.dead || o.trap || o.write < 1 || o.value === 0 || (o.base && o.exp)) continue;
+      if (o === h || o.dead || o.trap || o.undef || o.fact || o.write < 1 || o.value === 0 || (o.base && o.exp)) continue;
       if (Math.hypot(o.x - h.x, o.y - h.y) > HEAL_R) continue;
       o.prev = o.value; o.value += Math.sign(o.value); o.pop = Math.max(o.pop, 0.5);
       if (!o.boss) o.r = enemyRadius(o);
@@ -1175,6 +1418,7 @@
   const FOOT_DY = 44;                    // çöp adamın ayak noktası (gövdeye göre)
   const RULER_L = 210, RULER_HW = 12, RULER_UP = 0.62, RULER_WOBBLE = 1.35;   // devrilmeden önce 1.35 sn sallanır
   const COMPASS_ZONE = 58, COMPASS_NEED = 10, COMPASS_R = 150, COMPASS_ON = 8, COMPASS_COOL = 15;
+  const compassNeed = () => (S.gm && S.gm.usta >= 1 ? 7 : COMPASS_NEED);   // harita ustası: 7 sn
 
   const STAPLE_TRIG = 80, STAPLE_COUNT = 4, STAPLE_R = 280, STAPLE_COOL = 20;
   const CHUNK = 640;
@@ -1268,9 +1512,11 @@
       const hit = collideRuler(rl, foot, 30);
       S.px = foot.x; S.py = foot.y - FOOT_DY;
       if (hit) { S.pvx = hit.nx * 420; S.pvy = hit.ny * 420; }
-      S.iframes = 0;
-      damagePlayer(Math.round(16 * S.cfg.dmg));
-      if (S.mode !== 'play') return;
+      if (S.gm.usta < 2) {
+        S.iframes = 0;
+        damagePlayer(Math.round(16 * S.cfg.dmg));
+        if (S.mode !== 'play') return;
+      }
     }
     for (const e of S.enemies) if (!e.dead) collideRuler(rl, e, e.boss ? e.r * 0.7 : e.r * 0.8);
   }
@@ -1281,7 +1527,7 @@
       const fx = S.px, fy = S.py + FOOT_DY, inZone = Math.hypot(fx - C.x, fy - C.y) < COMPASS_ZONE;
       if (C.state === 'idle') {
         C.prog = inZone ? C.prog + dt : Math.max(0, C.prog - dt * 2);
-        if (C.prog >= COMPASS_NEED) {
+        if (C.prog >= compassNeed()) {
           C.state = 'draw'; C.t = 0; C.prog = 0; C.tick = 0;
           Snd.levelUp();
           popup(C.x, C.y - 90, [{ text: 'Pergel çiziyor!', color: '#0f7f8f', size: 30, font: NUM_FONT }], 1.3);
@@ -1328,7 +1574,7 @@
     Snd.noise(0.15, 0.1, 3000); Snd.tone(1400, 0.06, 'square', 0.06, -900); Snd.tone(180, 0.18, 'sawtooth', 0.06, -60, 0.04);
     addPart('ring', st.x, st.y, 0, 0, 0.6, '#7d8590', 10, { grow: STAPLE_R });
     addPart('label', st.x, st.y - 70, 0, -50, 0.9, INK, 44, { text: 'ÇAT!' });
-    const pool = S.enemies.filter(e => !e.dead && !e.boss && !e.trap && !e.chain && e.write >= 1 && Math.hypot(e.x - st.x, e.y - st.y) < STAPLE_R);
+    const pool = S.enemies.filter(e => !e.dead && !e.boss && !e.trap && !e.undef && !e.chain && e.write >= 1 && Math.hypot(e.x - st.x, e.y - st.y) < STAPLE_R);
     if (pool.length < 2) { addLabel(st.x, st.y - 110, pool.length ? 'Tek kişi zımbalanmaz!' : 'Kimse yok!', '#8a8580', 22); return; }
     // tek sıra: oyuncuya en yakını başa geçer, gerisi en yakın komşu sırasıyla dizilir
     pool.sort((a, b) => Math.hypot(a.x - S.px, a.y - S.py) - Math.hypot(b.x - S.px, b.y - S.py));
@@ -1380,7 +1626,7 @@
     { name: 'Nadir', color: '#2f6fd1', w: 12.7, k: 1.25, price: 120 },
     { name: 'Epik', color: '#8e44d8', w: 6.3, k: 1.5, price: 250 },
     { name: 'Efsanevi', color: '#e07b1a', w: 3.8, k: 1.8, price: 500 },
-    { name: 'Legendary', color: '#d4a20a', w: 1.3, k: 2.2, price: 1000 },
+    { name: 'Mitik', color: '#d4a20a', w: 1.3, k: 2.2, price: 1000 },
   ];
   const SELL_RATE = 0.3;                       // satış fiyatı = alış fiyatının %30'u
   const PEN_POW = [0, 0, 1, 1, 2, 3, 4];       // kalemin nadirliğe göre − ve + güç bonusu
@@ -1403,12 +1649,36 @@
     { id: 'dolma', slot: 'pen', name: 'Dolma kalem', info: 'Mürekkep atar, yere leke bırakır; lekedekiler her sn hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], ink: 1 }) },
     { id: 'fosforlu', slot: 'pen', name: 'Fosforlu kalem', info: 'Renkli atış; boyadığı sayı 2× hasar alır', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], paint: 1 }) },
     { id: 'firca', slot: 'pen', name: 'Fırça uçlu kalem', info: 'Boya sıçratır; hasarın %50\'sini etrafındaki sayılara verir', stats: q => ({ pow: PEN_POW[q], div: PEN_DIV[q], splash: 50 }) },
+    // hesap makineleri: bomba gibi atılır, patlama alanındaki sayıları sıfıra yaklaştırır
+    { id: 'cep', slot: 'calc', name: 'Cep hesap makinesi', info: 'Dengeli: orta güç, orta alan', stats: q => ({ calc: { pow: Math.round(20 * RARITY[q].k), r: 150, cd: 20 } }) },
+    { id: 'bilimsel', slot: 'calc', name: 'Bilimsel hesap makinesi', info: 'Önce ÷2 uygular, sonra sıfıra yaklaştırır', stats: q => ({ calc: { pow: Math.round(12 * RARITY[q].k), r: 140, cd: 24, half: true } }) },
+    { id: 'grafik', slot: 'calc', name: 'Grafik hesap makinesi', info: 'Çok güçlü ve geniş, ama yavaş dolar', stats: q => ({ calc: { pow: Math.round(32 * RARITY[q].k), r: 190, cd: 32 } }) },
+    // yapışkan notlar: 3 yuva, her biri tek bir küçük etki
+    { id: 'not_xp', slot: 'note', name: 'XP notu', note: '#ffe066', sym: 'XP', info: 'Daha çok XP', stats: q => ({ xp: r1(6 * RARITY[q].k) }) },
+    { id: 'not_boss', slot: 'note', name: 'Boss notu', note: '#ffb3c7', sym: 'B', info: 'Bosslara daha çok hasar', stats: q => ({ bossDmg: r1(6 * RARITY[q].k) }) },
+    { id: 'not_para', slot: 'note', name: 'Para notu', note: '#b9f0b0', sym: '₺', info: 'Daha çok para', stats: q => ({ money: r1(8 * RARITY[q].k) }) },
+    { id: 'not_can', slot: 'note', name: 'Can notu', note: '#bcd9ff', sym: '♥', info: 'Dalga sonunda ek can', stats: q => ({ waveHeal: Math.round(4 * RARITY[q].k) }) },
+    { id: 'not_mermi', slot: 'note', name: 'Mermi notu', note: '#ffc58a', sym: '÷', info: '÷ daha hızlı dolar', stats: q => ({ regenPct: r1(8 * RARITY[q].k) }) },
+    { id: 'not_kombo', slot: 'note', name: 'Kombo notu', note: '#d8c2ff', sym: '10', info: 'Tek/çift kombosu daha kısa', stats: q => ({ combo: q >= 5 ? 2 : 1 }) },
   ];
+  // İsimli setler: ayakkabı + silgi + kalem (nadirlik fark etmez)
+  const SETS = [
+    { id: 'sinav', name: 'Sınav seti', parts: ['bot', 'beyaz', 'uclu07'], txt: '+%8 az hasar, ÷ +1', apply: m => { m.armor += 8; m.pow[2] += 1; } },
+    { id: 'kosu', name: 'Koşu seti', parts: ['spor', 'hamur', 'uclu05'], txt: '+%10 hız, atış %10 hızlı', apply: m => { m.spd += 10; m.cd *= 0.9; } },
+    { id: 'murekkep', name: 'Mürekkep seti', parts: ['bot', 'kaucuk', 'dolma'], txt: 'leke 8 sn kalır, +%5 az hasar', apply: m => { m.inkLife = 8; m.armor += 5; } },
+    { id: 'ressam', name: 'Ressam seti', parts: ['spor', 'beyaz', 'firca'], txt: 'sıçrama %75', apply: m => { m.splash = 75; } },
+    { id: 'fosforlu', name: 'Fosforlu set', parts: ['kosele', 'beyaz', 'fosforlu'], txt: '+%1 eşya şansı, +%10 XP', apply: m => { m.drop += 1; m.xp += 10; } },
+    { id: 'tukenmez', name: 'Tükenmez seti', parts: ['kosele', 'hamur', 'tukenmez'], txt: 'yavaşlatma 5 sn, +%5 hız', apply: m => { m.slow = 5; m.spd += 5; } },
+  ];
+  const setOf = type => SETS.filter(st => st.parts.includes(type));
   const TYPE_BY = Object.fromEntries(ITEM_TYPES.map(t => [t.id, t]));
   const SLOTS = [['shoe', 'Ayakkabı'], ['eraser', 'Silgi'], ['pen', 'Kalem']];
+  const CATS = SLOTS.concat([['calc', 'Hesap m.'], ['note', 'Not']]);   // çanta sekmeleri ve kantin vitrini
+  const NOTE_N = 3;
   const itemName = it => `${RARITY[it.r].name} ${TYPE_BY[it.type].name}`;
-  const itemPrice = it => RARITY[it.r].price;
-  const sellPrice = it => Math.max(1, Math.round(itemPrice(it) * SELL_RATE));
+  const SHOP_MARKUP = 1.2;                     // kantin alış fiyatları +%20
+  const itemPrice = it => Math.round(RARITY[it.r].price * SHOP_MARKUP);
+  const sellPrice = it => Math.max(1, Math.round(RARITY[it.r].price * SELL_RATE));
   function statsText(it) {
     const st = TYPE_BY[it.type].stats(it.r), t = [];
     if (st.spd) t.push(`${st.spd > 0 ? '+' : ''}%${st.spd} hız`);
@@ -1418,6 +1688,13 @@
     if (st.pow) t.push(`− + güç +${st.pow}`);
     if (st.div) t.push(`÷ +${st.div}`);
     if (st.splash) t.push(`%${st.splash} hasar etrafa`);
+    if (st.calc) t.push(`güç ${st.calc.pow}${st.calc.half ? ' (önce ÷2)' : ''} · alan ${st.calc.r} · ${st.calc.cd} sn`);
+    if (st.xp) t.push(`+%${st.xp} XP`);
+    if (st.bossDmg) t.push(`bosslara +%${st.bossDmg} hasar`);
+    if (st.money) t.push(`+%${st.money} para`);
+    if (st.waveHeal) t.push(`dalga sonunda +${st.waveHeal} can`);
+    if (st.regenPct) t.push(`÷ %${st.regenPct} hızlı dolar`);
+    if (st.combo) t.push(`kombo ${COMBO_GOAL - st.combo} öldürme`);
     return t.join(' · ');
   }
   // Kayıt: save.bag = [{ uid, type, r }], save.equip = { shoe, eraser, pen } (uid)
@@ -1428,28 +1705,47 @@
     return it;
   }
   const equipped = slot => bagItem(save.equip[slot]);
+  const equippedNotes = () => save.equip.notes.map(bagItem);
+  const isEquipped = uid => [save.equip.shoe, save.equip.eraser, save.equip.pen, save.equip.calc].includes(uid) || save.equip.notes.includes(uid);
+  // Kuşanılan ayakkabı + silgi + kalem bir set oluşturuyor mu?
+  function activeSet() {
+    const types = SLOTS.map(([sl]) => (equipped(sl) || {}).type);
+    return SETS.find(st => st.parts.every(pt => types.includes(pt))) || null;
+  }
   // Kuşanılan eşyaların toplam etkisi
   function gearMods() {
-    const m = { pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, splash: 0, pen: 'kursun', eraser: null, shoe: null };
-    for (const [slot] of SLOTS) {
-      const it = equipped(slot);
+    const m = {
+      pow: [0, 0, 0], spd: 0, drop: 0, armor: 0, putty: 0, scale: 1, cd: 1, kb: 1, slow: 0, ink: 0, paint: 0, splash: 0, pen: 'kursun', eraser: null, shoe: null,
+      // yetenek, not ve set etkileri (yetenekler applySkills ile eklenir)
+      dbl: 0, ammoCap: AMMO_CAP, regen: AMMO_REGEN, regenMul: 1, bossCap: 0.12, red: false, hpMul: 1, burn: 1, dash: false,
+      magnet: 1, money: 0, usta: 0, revive: false, xp: 0, bossDmg: 0, waveHeal: 0, combo: 0, inkLife: INK_LIFE,
+    };
+    const items = SLOTS.map(([slot]) => equipped(slot)).concat([equipped('calc')], equippedNotes());
+    for (const it of items) {
       if (!it) continue;
-      m[slot] = it.type;
-      const st = TYPE_BY[it.type].stats(it.r);
+      const T = TYPE_BY[it.type];
+      if (T.slot !== 'note') m[T.slot] = it.type;
+      const st = T.stats(it.r);
       if (st.pow) { m.pow[0] += st.pow; m.pow[1] += st.pow; }
       if (st.div) m.pow[2] += st.div;
-      for (const k of ['spd', 'drop', 'armor', 'putty', 'slow', 'ink', 'paint', 'splash']) if (st[k]) m[k] += st[k];
+      for (const k of ['spd', 'drop', 'armor', 'putty', 'slow', 'ink', 'paint', 'splash', 'xp', 'bossDmg', 'money', 'waveHeal', 'combo']) if (st[k]) m[k] += st[k];
       for (const k of ['scale', 'cd', 'kb']) if (st[k]) m[k] *= st[k];
+      if (st.regenPct) m.regenMul *= 1 - st.regenPct / 100;
+      if (st.calc) m.calc = Object.assign({ type: it.type, r: it.r }, st.calc);
     }
+    const set = activeSet();
+    if (set) { set.apply(m); m.set = set; }
     return m;
   }
   const moveMul = () => Math.max(0.5, 1 + S.gm.spd / 100);
   const fireMul = () => S.gm.cd;
   // Bölüm başında kuşanılan eşyaları uygula
   function applyGear() {
-    S.gm = gearMods();
+    S.gm = applySkills(gearMods());
+    S.gm.regen *= S.gm.regenMul;
     S.putty = 0;
-    S.maxHp = S.hp = S.hpShown = PLAYER_MAX_HP + HP_PER_LEVEL * (S.level - 1);
+    S.maxHp = S.hp = S.hpShown = Math.round((PLAYER_MAX_HP + HP_PER_LEVEL * (S.level - 1)) * S.gm.hpMul);
+    S.ammoCap = S.gm.ammoCap; S.ammo[2] = S.ammoCap;
   }
   // Eski kayıt: önceki eşya sistemleri paraya çevrilir, herkese bir Sıradan kurşun kalem verilir
   function migrateSave() {
@@ -1462,7 +1758,9 @@
       save.equip = { shoe: null, eraser: null, pen: null };
       save.equip.pen = addToBag('kursun', 1).uid;
     }
-    save.equip = Object.assign({ shoe: null, eraser: null, pen: null }, save.equip);
+    save.equip = Object.assign({ shoe: null, eraser: null, pen: null, calc: null }, save.equip);
+    if (!Array.isArray(save.equip.notes)) save.equip.notes = [];
+    while (save.equip.notes.length < NOTE_N) save.equip.notes.push(null);
     delete save.equip.items;
     if (refund) { save.money += refund; save.refund = refund; }
     writeSave();
@@ -1476,6 +1774,7 @@
     return 0;
   }
   function dropGear(x, y, sure) {
+    if (sure && S.endless && Math.random() < 0.5) return;   // sonsuz mod: kesin düşüşler de %50
     const type = ITEM_TYPES[randi(0, ITEM_TYPES.length - 1)].id, r = rollRarity();
     S.items.push({ x, y, type, r, t: 0, sure });   // düştüğü yerde kalır, kaybolmaz
     addPart('ring', x, y, 0, 0, 0.8, RARITY[r].color, 10, { grow: 60 + r * 15 });
@@ -1485,7 +1784,92 @@
   }
   const dropItem = (x, y) => dropGear(x, y, false);
   const dropPerma = (x, y) => dropGear(x, y, true);
-  const dropRate = () => ITEM_DROP_RATE + (S.gm ? S.gm.drop / 100 : 0);
+  const dropRate = () => (ITEM_DROP_RATE + (S.gm ? S.gm.drop / 100 : 0)) * (S.endless ? 0.5 : 1);
+
+  // ---------- başarımlar: sayaçlar ----------
+  function stat(k, n = 1) {
+    save.stats[k] = (save.stats[k] || 0) + n;
+    achCheck();
+  }
+
+  // ---------- yetenek ağacı ----------
+  // Üç dal: Kalem (saldırı), Kapak (savunma ve hareket), Çanta (ganimet ve harita).
+  // Kademe maliyeti 1-1-2-2-3; imza yetenek 5 puan. Bir düğüm, gerektirdiği düğümde en az 1 kademe varsa açılır;
+  // imza yetenek dalın bütün düğümlerinde en az 1 kademe ister.
+  const SKILL_COST = [1, 1, 2, 2, 3], SIG_COST = 5;
+  const pctTxt = v => `%${r1(v)}`;
+  const SKILL_BRANCHES = [
+    { id: 'kalem', name: 'Kalem', color: '#d43a2f', light: '#f7d3cf', nodes: [
+      { id: 'keskin', name: 'Keskin uç', icon: '±', max: 5, x: 150, y: 515, req: null, fx: l => `− ve + gücü +${l}` },
+      { id: 'cift', name: 'Çift vuruş', icon: '2×', max: 5, x: 92, y: 420, req: 'keskin', fx: l => `${pctTxt(4 * l)} şansla vuruş iki kez işler` },
+      { id: 'dolum', name: 'Hızlı dolum', icon: '↺', max: 3, x: 196, y: 352, req: 'cift', fx: l => `÷ dolumu ${2 * l} sn kısa` },
+      { id: 'yedek', name: 'Yedek mermi', icon: '÷', max: 3, x: 74, y: 312, req: 'cift', fx: l => `÷ kapasitesi +${l}` },
+      { id: 'kirici', name: 'Boss kırıcı', icon: 'B', max: 5, x: 96, y: 208, req: 'yedek', fx: l => `Bosslarda ÷ sınırı ${pctTxt(12 + 3 * l)}` },
+      { id: 'kirmizi', name: 'Kırmızı kalem', icon: '✎', max: 1, x: 150, y: 96, sig: true, fx: () => 'Her 10. atış ekrandaki en büyük sayıyı yarıya böler' },
+    ] },
+    { id: 'kapak', name: 'Kapak', color: '#2f6fd1', light: '#cfe0f7', nodes: [
+      { id: 'kapak', name: 'Kalın kapak', icon: '♥', max: 5, x: 270, y: 500, req: null, fx: l => `En fazla can +${pctTxt(5 * l)}` },
+      { id: 'hiz', name: 'Hız', icon: '»', max: 5, x: 270, y: 404, req: 'kapak', fx: l => `Hız +${pctTxt(4 * l)}` },
+      { id: 'zirh', name: 'Zırh', icon: '▣', max: 5, x: 270, y: 308, req: 'hiz', fx: l => `${pctTxt(3 * l)} az hasar` },
+      { id: 'yangin', name: 'Yangın direnci', icon: '∆', max: 3, x: 270, y: 212, req: 'zirh', fx: l => `Yanma süresi ve hasarı −${pctTxt(20 * l)}` },
+      { id: 'atilma', name: 'Atılma', icon: '→', max: 1, x: 270, y: 96, sig: true, fx: () => `${IS_TOUCH ? 'Atıl butonu' : 'Shift'}: kısa atılma, atılırken hasar almazsın (3 sn bekleme)` },
+    ] },
+    { id: 'canta', name: 'Çanta', color: '#c98a00', light: '#f6e3b3', nodes: [
+      { id: 'miknatis', name: 'XP mıknatısı', icon: '◎', max: 3, x: 390, y: 515, req: null, fx: l => `XP damlaları +${pctTxt(40 * l)} uzaktan gelir` },
+      { id: 'sans', name: 'Eşya şansı', icon: '%', max: 5, x: 448, y: 420, req: 'miknatis', fx: l => `+${pctTxt(0.5 * l)} eşya düşme şansı` },
+      { id: 'harclik', name: 'Harçlık', icon: '₺', max: 5, x: 466, y: 312, req: 'sans', fx: l => `+${pctTxt(10 * l)} para` },
+      { id: 'usta', name: 'Harita ustası', icon: '⌖', max: 3, x: 444, y: 208, req: 'harclik',
+        fx: l => ['Pergel 7 sn bekleyince çizer', 'Devrilen cetvel hasar vermez', 'Zımbalı sayılar %70 yavaş'].slice(0, l).join(' · ') || '—' },
+      { id: 'kopya', name: 'Kopya kâğıdı', icon: '✦', max: 1, x: 390, y: 96, sig: true, fx: () => 'Bölümde bir kez, ölünce yarım canla dirilirsin' },
+    ] },
+  ];
+  const SKILLS = SKILL_BRANCHES.flatMap(b => b.nodes.map(n => Object.assign(n, { branch: b })));
+  const SKILL_BY = Object.fromEntries(SKILLS.map(n => [n.id, n]));
+  const skLv = id => (save.skills && save.skills[id]) || 0;
+  const skillCost = (n, lv) => (n.sig ? SIG_COST : SKILL_COST[lv]);
+  const skillTotal = () => SKILLS.reduce((a, n) => a + (n.sig ? SIG_COST : SKILL_COST.slice(0, n.max).reduce((x, y) => x + y, 0)), 0);
+  const spentSP = () => SKILLS.reduce((a, n) => { let s = 0; for (let k = 0; k < skLv(n.id); k++) s += skillCost(n, k); return a + s; }, 0);
+  function skillOpen(n) {
+    if (n.sig) return n.branch.nodes.every(o => o.sig || skLv(o.id) > 0);
+    return !n.req || skLv(n.req) > 0;
+  }
+  function canBuySkill(n) { const lv = skLv(n.id); return lv < n.max && skillOpen(n) && save.sp >= skillCost(n, lv); }
+  function buySkill(n) {
+    if (!canBuySkill(n)) return false;
+    save.sp -= skillCost(n, skLv(n.id));
+    save.skills[n.id] = skLv(n.id) + 1;
+    writeSave(); achCheck();
+    return true;
+  }
+  const resetPrice = () => 200 * ((save.resets || 0) + 1);
+  function resetSkills() {
+    const back = spentSP();
+    if (!back || save.money < resetPrice()) return false;
+    save.money -= resetPrice(); save.resets = (save.resets || 0) + 1;
+    save.sp += back; save.skills = {};
+    writeSave();
+    return true;
+  }
+  // Yeteneklerin oyun içi etkileri: S.gm'ye eklenir
+  function applySkills(m) {
+    m.pow[0] += skLv('keskin'); m.pow[1] += skLv('keskin');
+    m.dbl = 0.04 * skLv('cift');
+    m.ammoCap = AMMO_CAP + skLv('yedek');
+    m.regen = Math.max(6, AMMO_REGEN - 2 * skLv('dolum'));
+    m.bossCap = 0.12 + 0.03 * skLv('kirici');
+    m.red = skLv('kirmizi') > 0;
+    m.hpMul = 1 + 0.05 * skLv('kapak');
+    m.spd += 4 * skLv('hiz');
+    m.armor += 3 * skLv('zirh');
+    m.burn = 1 - 0.2 * skLv('yangin');
+    m.dash = skLv('atilma') > 0;
+    m.magnet = 1 + 0.4 * skLv('miknatis');
+    m.drop += 0.5 * skLv('sans');
+    m.money += 10 * skLv('harclik');
+    m.usta = skLv('usta');
+    m.revive = skLv('kopya') > 0;
+    return m;
+  }
 
   function updateItems(dt) {
     const cx = S.px, cy = S.py + 20;
@@ -1495,7 +1879,7 @@
       if (d < 46) {
         it.dead = true;
         const R = RARITY[it.r];
-        addToBag(it.type, it.r); writeSave();
+        addToBag(it.type, it.r); writeSave(); stat('items');
         popup(S.px, S.py - 120, [
           { text: R.name, color: R.color, size: 22, font: NUM_FONT },
           { text: TYPE_BY[it.type].name, color: R.color, size: 30, font: NUM_FONT },
@@ -1509,16 +1893,19 @@
   }
 
   // ---------- bölüm akışı ----------
-  function startStage(s) {
+  // opts: { endless: true } sonsuz mod, { daily: kural } günlük meydan okuma
+  function startStage(s, opts = {}) {
     Snd.init();
     const pointer = S.pointer;
     S = newState();
     S.pointer = pointer; S.pointer.down = false;
-    S.stage = s; S.cfg = stageCfg(s);
+    S.endless = !!opts.endless; S.daily = opts.daily || null;
+    S.stage = s; S.cfg = S.endless ? endlessCfg(1).c : stageCfg(s);
     S.started = true;
     S.level = save.level; S.xp = save.xp; S.xpShown = save.xp / xpNeed(save.level);
     S.wlv = save.wlv.slice(); S.pendingLevels = save.pending || 0;
     applyGear();
+    if (S.daily) applyDailyRule(S.daily.rule);
     paper = S.cfg.world.paper; tint = S.cfg.world.tint;
     curWorld = worldOf(s);
     renderBackground();
@@ -1533,15 +1920,16 @@
   function syncProgress() {
     if (!S || !S.started) return;
     save.level = S.level; save.xp = Math.floor(S.xp * 100) / 100; save.wlv = S.wlv.slice(); save.pending = S.pendingLevels;
-    writeSave();
+    writeSave(); achCheck();
   }
 
   function stageClear() {
     syncProgress();
     setMode('clear');
     S.pointer.down = false; S.stick = null; S.aimTouch = null;
+    if (S.daily) { dailyClear(); return; }
     const s = S.stage, first = !save.cleared.includes(s);
-    const money = stageMoney(s);
+    const money = Math.round(stageMoney(s) * moneyMul());
     if (first) { save.cleared.push(s); save.sp += 1; }
     save.unlocked = Math.max(save.unlocked, Math.min(STAGES, s + 1));
     save.money += money;
@@ -1550,6 +1938,7 @@
     $('clReward').innerHTML = `+${money} para${first ? '<br>+1 yetenek puanı' : ''}`;
     $('clTotals').textContent = `Toplam: ${save.money} para · ${save.sp} yetenek puanı`;
     $('btnNext').style.display = s < STAGES ? '' : 'none';
+    achCheck();
     Snd.win();
     burst(S.px, S.py - 40, 40, '#d6a400');
     setTimeout(() => { if (S.mode === 'clear') showOverlay('clear'); }, 1200);
@@ -1645,37 +2034,74 @@
     if (stage !== undefined) gearStage = stage;
     if (gearStage) curWorld = worldOf(gearStage);
     setMode('gear');
+    gearMsg = '';
     $('gearTitle').textContent = gearStage ? `Bölüm ${gearStage}: Çanta` : 'Çanta';
     $('btnGearGo').style.display = gearStage ? '' : 'none';
     $('btnGearBack').textContent = gearStage ? 'Bölümler' : 'Ana menü';
     renderGear();
     showOverlay('gear');
   }
+  let gearMsg = '';
   function equipItem(uid) {
     const it = bagItem(uid), slot = TYPE_BY[it.type].slot;
-    save.equip[slot] = save.equip[slot] === uid ? null : uid;
+    gearMsg = '';
+    if (slot === 'note') {
+      const N = save.equip.notes, at = N.indexOf(uid);
+      if (at >= 0) N[at] = null;
+      else { const free = N.indexOf(null); if (free < 0) { gearMsg = 'Panoda yer yok: önce bir notu çıkar'; Snd.empty(); renderGear(); return; } N[free] = uid; }
+    } else save.equip[slot] = save.equip[slot] === uid ? null : uid;
     writeSave(); Snd.select(); renderGear();
+    if (activeSet()) stat('setOn', 0);
   }
   function sellItem(uid) {
     const it = bagItem(uid);
-    if (!it || Object.values(save.equip).includes(uid)) return;
+    if (!it || isEquipped(uid)) return;
     save.money += sellPrice(it);
     save.bag = save.bag.filter(x => x.uid !== uid);
     writeSave(); Snd.ammo(); renderGear();
   }
+  // Birleştirme: aynı tip ve nadirlikte 5 eşya (kuşanılmamış) → 1 üst nadirlik
+  const MERGE_N = 5;
+  const mergeable = (type, r) => save.bag.filter(x => x.type === type && x.r === r && !isEquipped(x.uid));
+  function mergeItems(type, r) {
+    const pool = mergeable(type, r);
+    if (r >= RARITY.length - 1 || pool.length < MERGE_N) return;
+    const gone = new Set(pool.slice(0, MERGE_N).map(x => x.uid));
+    save.bag = save.bag.filter(x => !gone.has(x.uid));
+    const it = addToBag(type, r + 1);
+    gearMsg = `5 ${RARITY[r].name} → 1 ${RARITY[r + 1].name} ${TYPE_BY[type].name}!`;
+    writeSave(); Snd.win(); stat('merges');
+    gearFlash = it.uid;
+    renderGear();
+  }
+  let gearFlash = 0;
+  function slotButton(slot, lbl, it, extraCls = '') {
+    const b = document.createElement('button');
+    b.className = `slot ${extraCls}` + (it ? ' full' : '') + (gearTab === slot ? ' sel' : '');
+    if (it) b.style.borderColor = RARITY[it.r].color;
+    b.innerHTML = it ? `<span class="lbl">${lbl}</span>${artImg(it.type, it.r)}<span class="rar" style="color:${RARITY[it.r].color}">${RARITY[it.r].name}</span><span class="nm2">${TYPE_BY[it.type].name}</span>`
+      : `<span class="lbl">${lbl}</span><span class="ic">+</span><span class="nm2">${slot === 'pen' ? 'Kurşun kalem (temel)' : 'boş'}</span>`;
+    b.addEventListener('click', () => { gearTab = slot; Snd.select(); renderGear(); });
+    return b;
+  }
   function renderGear() {
     $('gearMoney').textContent = `${save.money} para`;
-    // kuşanılanlar
-    const slots = $('gearSlots'); slots.innerHTML = '';
-    for (const [slot, lbl] of SLOTS) {
-      const it = equipped(slot), b = document.createElement('button');
-      b.className = 'slot' + (it ? ' full' : '') + (gearTab === slot ? ' sel' : '');
-      if (it) b.style.borderColor = RARITY[it.r].color;
-      b.innerHTML = it ? `<span class="lbl">${lbl}</span>${artImg(it.type, it.r)}<span class="rar" style="color:${RARITY[it.r].color}">${RARITY[it.r].name}</span><span>${TYPE_BY[it.type].name}</span>`
-        : `<span class="lbl">${lbl}</span><span class="ic" style="font-size:2em">+</span><span>${slot === 'pen' ? 'Kurşun kalem (temel)' : 'boş'}</span>`;
-      b.addEventListener('click', () => { gearTab = slot; Snd.select(); renderGear(); });
-      slots.appendChild(b);
-    }
+    // kalem kutusu: ayakkabı, silgi, kalem + hesap makinesi
+    const box = $('gearSlots'); box.innerHTML = '';
+    for (const [slot, lbl] of SLOTS) box.appendChild(slotButton(slot, lbl, equipped(slot)));
+    box.appendChild(slotButton('calc', 'Hesap makinesi', equipped('calc'), 'calcslot'));
+    // mantar pano: 3 yapışkan not
+    const board = $('gearNotes'); board.innerHTML = '';
+    equippedNotes().forEach((it, i) => {
+      const T = it && TYPE_BY[it.type], d = document.createElement('button');
+      d.className = 'pin-note' + (it ? '' : ' empty') + (gearTab === 'note' ? ' sel' : '');
+      d.style.setProperty('--rot', `${[-4, 3, -2][i]}deg`);
+      if (it) { d.style.background = T.note; d.style.borderColor = RARITY[it.r].color; }
+      d.innerHTML = it ? `<span class="tape"></span><span class="sym">${T.sym}</span><span class="rar" style="color:${RARITY[it.r].color}">${RARITY[it.r].name}</span><span class="fx">${statsText(it)}</span>`
+        : `<span class="tape"></span><span class="sym">+</span><span class="fx">boş not</span>`;
+      d.addEventListener('click', () => { gearTab = 'note'; Snd.select(); renderGear(); });
+      board.appendChild(d);
+    });
     const m = gearMods(), st = [];
     if (m.spd) st.push(`${m.spd > 0 ? '+' : ''}%${r1(m.spd)} hız`);
     if (m.armor) st.push(`%${r1(m.armor)} az hasar`);
@@ -1683,35 +2109,58 @@
     if (m.drop) st.push(`+%${r1(m.drop)} eşya şansı`);
     if (m.pow[0]) st.push(`− + güç +${m.pow[0]}`);
     if (m.pow[2]) st.push(`÷ +${m.pow[2]}`);
+    if (m.xp) st.push(`+%${r1(m.xp)} XP`);
+    if (m.money) st.push(`+%${r1(m.money)} para`);
+    if (m.bossDmg) st.push(`bosslara +%${r1(m.bossDmg)}`);
+    if (m.waveHeal) st.push(`dalga sonu +${m.waveHeal} can`);
+    if (m.regenMul < 1) st.push(`÷ %${r1((1 - m.regenMul) * 100)} hızlı dolar`);
+    if (m.combo) st.push(`kombo ${COMBO_GOAL - m.combo}`);
     $('gearStats').textContent = st.length ? st.join(' · ') : 'Kuşanılan eşyaların etkisi burada görünür';
+    // set durumu: tam set ya da en yakın set
+    const types = SLOTS.map(([sl]) => (equipped(sl) || {}).type), set = activeSet();
+    let near = null, nearN = 0;
+    for (const S2 of SETS) { const n = S2.parts.filter(pt => types.includes(pt)).length; if (n > nearN) { nearN = n; near = S2; } }
+    $('gearSet').innerHTML = set ? `<b>${set.name}</b> tamam! ${set.txt}`
+      : near && nearN >= 2 ? `${near.name} ${nearN}/3 · eksik: ${near.parts.filter(pt => !types.includes(pt)).map(pt => TYPE_BY[pt].name).join(', ')}`
+      : 'Set: aynı setin ayakkabı + silgi + kalemini kuşan';
+    $('gearSet').className = 'gear-set' + (set ? ' on' : '');
+    $('gearMsg').textContent = gearMsg;
     // sekmeler
     const tabs = $('gearTabs'); tabs.innerHTML = '';
-    for (const [slot, lbl] of SLOTS) {
+    for (const [slot, lbl] of CATS) {
       const n = save.bag.filter(it => TYPE_BY[it.type].slot === slot).length;
       const b = document.createElement('button');
       b.className = gearTab === slot ? 'on' : '';
       b.textContent = `${lbl} (${n})`;
-      b.addEventListener('click', () => { gearTab = slot; Snd.select(); renderGear(); });
+      b.addEventListener('click', () => { gearTab = slot; gearMsg = ''; Snd.select(); renderGear(); });
       tabs.appendChild(b);
     }
     // seçili kategorideki eşyalar: kuşanılan en üstte, sonra nadirden dandiğe
     const grid = $('gearGrid'); grid.innerHTML = '';
-    const eqUid = save.equip[gearTab];
     const list = save.bag.filter(it => TYPE_BY[it.type].slot === gearTab)
-      .sort((a, b) => (b.uid === eqUid) - (a.uid === eqUid) || b.r - a.r || a.type.localeCompare(b.type) || a.uid - b.uid);
+      .sort((a, b) => isEquipped(b.uid) - isEquipped(a.uid) || b.r - a.r || a.type.localeCompare(b.type) || a.uid - b.uid);
     if (!list.length) grid.innerHTML = `<p class="gear-empty">Bu kategoride eşyan yok. Sayıları sil, eşya düşür ya da Kantin'den al!</p>`;
+    const mergeShown = new Set();
     for (const it of list) {
-      const on = it.uid === eqUid, R = RARITY[it.r], d = document.createElement('div');
-      d.className = 'gcard' + (on ? ' on' : '');
+      const on = isEquipped(it.uid), R = RARITY[it.r], T = TYPE_BY[it.type], d = document.createElement('div');
+      d.className = 'gcard' + (on ? ' on' : '') + (T.slot === 'note' ? ' note' : '') + (gearFlash === it.uid ? ' flash' : '');
       d.style.borderColor = R.color;
-      d.innerHTML = `${artImg(it.type, it.r)}<span class="rar" style="color:${R.color}">${R.name}</span><span class="nm">${TYPE_BY[it.type].name}</span>` +
-        `<span class="ds">${statsText(it)}</span><span class="in">${TYPE_BY[it.type].info}</span>` +
-        `<span class="acts"><button class="eq">${on ? 'Çıkar' : 'Kuşan'}</button><button ${on ? 'disabled' : ''}>Sat +${sellPrice(it)}</button></span>`;
-      const [bEq, bSell] = d.querySelectorAll('button');
+      if (T.slot === 'note') d.style.setProperty('--note', T.note);
+      const key = it.type + ':' + it.r, pool = mergeable(it.type, it.r);
+      const canMerge = !on && it.r < RARITY.length - 1 && pool.length >= MERGE_N && !mergeShown.has(key);
+      if (canMerge) mergeShown.add(key);
+      const sets = setOf(it.type).map(x => x.name);
+      d.innerHTML = `${artImg(it.type, it.r)}<span class="rar" style="color:${R.color}">${R.name}</span><span class="nm">${T.name}</span>` +
+        `<span class="ds">${statsText(it)}</span><span class="in">${T.info}${sets.length ? ` · <i>${sets.join(', ')}</i>` : ''}</span>` +
+        `<span class="acts"><button class="eq">${on ? 'Çıkar' : 'Kuşan'}</button><button ${on ? 'disabled' : ''}>Sat +${sellPrice(it)}</button></span>` +
+        (canMerge ? `<button class="merge">Birleştir: 5 → 1 ${RARITY[it.r + 1].name}</button>` : '');
+      const [bEq, bSell] = d.querySelectorAll('.acts button');
       bEq.addEventListener('click', () => equipItem(it.uid));
       bSell.addEventListener('click', () => sellItem(it.uid));
+      if (canMerge) d.querySelector('.merge').addEventListener('click', () => mergeItems(it.type, it.r));
       grid.appendChild(d);
     }
+    gearFlash = 0;
   }
 
   // ---------- kantin: gerçek saate göre her 10 dakikada bir 1 ayakkabı, 1 silgi, 1 kalem ----------
@@ -1722,8 +2171,8 @@
   }
   function shopStock() {
     const slot = Math.floor(Date.now() / SHOP_PERIOD), rng = seeded(slot * 2654435761);
-    if (!save.shop || save.shop.slot !== slot) { save.shop = { slot, bought: [false, false, false] }; writeSave(); }
-    return SLOTS.map(([cat]) => {
+    if (!save.shop || save.shop.slot !== slot) { save.shop = { slot, bought: CATS.map(() => false) }; writeSave(); }
+    return CATS.map(([cat]) => {
       const types = ITEM_TYPES.filter(t => t.slot === cat);
       const type = types[Math.floor(rng() * types.length)].id;
       return { type, r: rollRarity(rng) };
@@ -1751,7 +2200,7 @@
     stock.forEach((it, i) => {
       const R = RARITY[it.r], price = itemPrice(it), sold = save.shop.bought[i], d = document.createElement('div');
       d.className = 'gcard'; d.style.borderColor = R.color;
-      d.innerHTML = `${artImg(it.type, it.r)}<span><span class="cat">${SLOTS[i][1]}</span><br><span class="rar" style="color:${R.color}">${R.name}</span> <span class="nm">${TYPE_BY[it.type].name}</span></span>` +
+      d.innerHTML = `${artImg(it.type, it.r)}<span><span class="cat">${CATS[i][1]}</span><br><span class="rar" style="color:${R.color}">${R.name}</span> <span class="nm">${TYPE_BY[it.type].name}</span></span>` +
         `<button class="buy" ${sold || save.money < price ? 'disabled' : ''}>${sold ? 'Satıldı' : `${price} para`}</button>` +
         `<span class="ds" style="grid-column:2 / -1">${statsText(it)}</span><span class="in">${TYPE_BY[it.type].info}</span>`;
       d.querySelector('button').addEventListener('click', () => {
@@ -1762,6 +2211,318 @@
       });
       row.appendChild(d);
     });
+    // yetenek sıfırlama: harcanan puanlar geri gelir, her seferinde pahalanır
+    const spent = spentSP(), rb = $('btnShopReset');
+    rb.textContent = `Yetenekleri sıfırla · ${resetPrice()} para`;
+    rb.disabled = !spent || save.money < resetPrice();
+    $('shopResetNote').textContent = spent ? `${spent} puan geri gelir` : 'Sıfırlanacak yetenek yok';
+  }
+
+  // ---------- yetenek ağacı ekranı: defter sayfasında kalemle çizilmiş üç dal ----------
+  const SKW = 540, SKH = 620, SK_ROOT = { x: 270, y: 584 };
+  const skCanvas = $('skCanvas'), skCtx = skCanvas.getContext('2d');
+  const SK = { sel: null, anim: null, erase: null, back: null, raf: 0, t: 0, last: 0 };
+  // Her düğümün bağlı olduğu düğüm: gerektirdiği yetenek; imzada dalın son düğümü; dalın ilk düğümünde kök
+  const SIG_FROM = { kirmizi: 'kirici', atilma: 'yangin', kopya: 'usta' };
+  const skParent = n => (n.sig ? SKILL_BY[SIG_FROM[n.id]] : (n.req ? SKILL_BY[n.req] : SK_ROOT));
+  function showSkills(back) {
+    if (back) SK.back = back;
+    setMode('skills');
+    SK.sel = SK.sel || SKILLS[0];
+    SK.anim = null; SK.erase = null;
+    resizeSkills();
+    renderSkillInfo();
+    showOverlay('skills');
+    cancelAnimationFrame(SK.raf);
+    SK.last = performance.now();
+    const loop = now => {
+      if (S.mode !== 'skills') return;
+      const dt = Math.min(0.05, (now - SK.last) / 1000); SK.last = now; SK.t += dt;
+      if (SK.anim) { SK.anim.t += dt; if (SK.anim.t > SK.anim.dur + 0.4) SK.anim = null; }
+      if (SK.erase) { SK.erase.t += dt; if (SK.erase.t > 1.3) SK.erase = null; }
+      drawSkillTree();
+      SK.raf = requestAnimationFrame(loop);
+    };
+    SK.raf = requestAnimationFrame(loop);
+  }
+  function resizeSkills() {
+    const r = skCanvas.getBoundingClientRect(), d = Math.min(window.devicePixelRatio || 1, 2.5);
+    skCanvas.width = Math.max(2, Math.round((r.width || SKW) * d)); skCanvas.height = Math.max(2, Math.round((r.width || SKW) * SKH / SKW * d));
+  }
+  function skPencil(c, x, y, ang) {
+    // sarı kurşun kalem: ucu (x, y) noktasında
+    c.save(); c.translate(x, y); c.rotate(ang + Math.PI);
+    c.lineWidth = 1.5; c.strokeStyle = INK;
+    c.fillStyle = '#f1d2a6'; c.beginPath(); c.moveTo(0, 0); c.lineTo(14, -6); c.lineTo(14, 6); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = INK; c.beginPath(); c.moveTo(0, 0); c.lineTo(5, -2.2); c.lineTo(5, 2.2); c.closePath(); c.fill();
+    c.fillStyle = '#f2c230'; c.fillRect(14, -6, 52, 12); c.strokeRect(14, -6, 52, 12);
+    c.fillStyle = 'rgba(255,255,255,0.4)'; c.fillRect(16, -4, 48, 2.5);
+    c.fillStyle = '#c9ced6'; c.fillRect(66, -6, 7, 12); c.strokeRect(66, -6, 7, 12);
+    c.fillStyle = '#f0a0b0'; c.fillRect(73, -6, 9, 12); c.strokeRect(73, -6, 9, 12);
+    c.restore();
+  }
+  function skEdgePath(c, a, b, seed, upto = 1) {
+    // hafif eğri, el çizimi gibi titreyen çizgi
+    const mx = (a.x + b.x) / 2 + noise(seed) * 10, my = (a.y + b.y) / 2 + noise(seed + 1) * 6;
+    const N = 18, pts = [];
+    for (let i = 0; i <= N * upto; i++) {
+      const t = i / N, u = 1 - t;
+      pts.push([u * u * a.x + 2 * u * t * mx + t * t * b.x + noise(seed * 7 + i) * 0.7, u * u * a.y + 2 * u * t * my + t * t * b.y + noise(seed * 5 + i) * 0.7]);
+    }
+    c.beginPath(); pts.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+    return pts;
+  }
+  function drawSkillTree() {
+    const c = skCtx, sx = skCanvas.width / SKW;
+    c.setTransform(sx, 0, 0, sx, 0, 0);
+    const boil = Math.floor(SK.t * 8);
+    // defter kâğıdı
+    c.fillStyle = '#fbf8f1'; c.fillRect(0, 0, SKW, SKH);
+    c.strokeStyle = 'rgba(110,150,205,0.32)'; c.lineWidth = 1.2;
+    for (let y = 58; y < SKH; y += 30) { c.beginPath(); c.moveTo(0, y); c.lineTo(SKW, y); c.stroke(); }
+    c.strokeStyle = 'rgba(220,90,90,0.5)'; c.lineWidth = 1.6; c.beginPath(); c.moveTo(36, 0); c.lineTo(36, SKH); c.stroke();
+    for (const y of [130, 330, 530]) { c.fillStyle = '#e4dccb'; c.beginPath(); c.arc(16, y, 8, 0, Math.PI * 2); c.fill(); }
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    // dal başlıkları
+    for (const b of SKILL_BRANCHES) {
+      const x = b.nodes[b.nodes.length - 1].x;
+      c.font = `24px ${NUM_FONT}`; c.fillStyle = b.color; c.fillText(b.name, x + noise(b.id.length + boil) * 0.6, 30);
+    }
+    const er = SK.erase ? clamp(SK.erase.t / 1.1, 0, 1) : 0;   // silgi: soldan sağa siler
+    const erased = n => SK.erase && n.x > SKW * (1 - er) - 30;
+    // bağlar
+    for (const n of SKILLS) {
+      const p = skParent(n), lv = skLv(n.id), open = skillOpen(n), seed = n.x * 0.37 + n.y;
+      let upto = 1;
+      if (SK.anim && SK.anim.node === n && SK.anim.first) upto = clamp(SK.anim.t / SK.anim.dur, 0, 1);
+      if (lv > 0 && !erased(n)) {
+        c.strokeStyle = '#4a4744'; c.lineWidth = 3.2; c.lineCap = 'round'; c.setLineDash([]);
+        const pts = skEdgePath(c, p, n, seed, upto); c.stroke();
+        if (upto < 1 && pts.length > 1) {
+          const [x1, y1] = pts[pts.length - 1], [x0, y0] = pts[Math.max(0, pts.length - 3)];
+          skPencil(c, x1, y1, Math.atan2(y1 - y0, x1 - x0));
+        }
+        if (upto < 1) { c.setLineDash([6, 7]); c.strokeStyle = 'rgba(120,115,108,0.5)'; c.lineWidth = 2.4; skEdgePath(c, p, n, seed); c.stroke(); c.setLineDash([]); }
+      } else {
+        c.setLineDash(open ? [6, 7] : [2, 6]); c.lineCap = 'round';
+        c.strokeStyle = open ? 'rgba(120,115,108,0.75)' : 'rgba(150,145,135,0.35)'; c.lineWidth = open ? 2.4 : 1.6;
+        skEdgePath(c, p, n, seed); c.stroke(); c.setLineDash([]);
+      }
+    }
+    // kök: oyuncu seviyesi
+    c.fillStyle = '#efe9dc'; c.strokeStyle = '#5f5e5a'; c.lineWidth = 2.5;
+    c.beginPath(); c.arc(SK_ROOT.x, SK_ROOT.y, 24, 0, Math.PI * 2); c.fill(); c.stroke();
+    c.font = `17px ${NUM_FONT}`; c.fillStyle = '#5f5e5a'; c.fillText(`Sv ${save.level}`, SK_ROOT.x, SK_ROOT.y + 1);
+    // düğümler
+    for (const n of SKILLS) {
+      const b = n.branch, lv = erased(n) ? 0 : skLv(n.id), open = skillOpen(n), sel = SK.sel === n;
+      const r = n.sig ? 30 : 25, jx = noise(n.x + boil) * 0.6, jy = noise(n.y + boil) * 0.6;
+      let pop = 1;
+      if (SK.anim && SK.anim.node === n) { const k = SK.anim.t - (SK.anim.first ? SK.anim.dur : 0); if (k > 0 && k < 0.4) pop = 1 + Math.sin(k / 0.4 * Math.PI) * 0.25; }
+      c.save(); c.translate(n.x + jx, n.y + jy); c.scale(pop, pop);
+      if (sel) { c.fillStyle = 'rgba(255,214,51,0.55)'; c.beginPath(); c.ellipse(2, 2, r + 14, r + 10, -0.2, 0, Math.PI * 2); c.fill(); }
+      c.fillStyle = lv > 0 ? b.light : '#fbf8f1';
+      c.strokeStyle = lv > 0 || open ? b.color : '#c9c3b6'; c.lineWidth = lv > 0 ? 3.2 : 2.2;
+      c.setLineDash(lv > 0 ? [] : open ? [5, 4] : []);
+      c.beginPath();
+      if (n.sig) rr(c, -r - 6, -r + 2, (r + 6) * 2, (r - 2) * 2, 8); else c.arc(0, 0, r, 0, Math.PI * 2);
+      c.fill(); c.stroke(); c.setLineDash([]);
+      c.font = `${n.icon.length > 1 ? 20 : 24}px ${NUM_FONT}`; c.fillStyle = lv > 0 || open ? b.color : '#b4b2a9';
+      c.fillText(n.icon, 0, 2);
+      // kademe noktaları
+      if (n.max > 1) for (let k = 0; k < n.max; k++) {
+        const a = Math.PI / 2 + (k - (n.max - 1) / 2) * 0.42, px = Math.cos(a) * (r + 8), py = Math.sin(a) * (r + 8);
+        c.beginPath(); c.arc(px, py, 3.6, 0, Math.PI * 2);
+        c.fillStyle = k < lv ? b.color : '#fbf8f1'; c.fill(); c.lineWidth = 1.3; c.strokeStyle = lv > 0 || open ? b.color : '#c9c3b6'; c.stroke();
+      }
+      // alınabilir işareti
+      if (canBuySkill(n) && !SK.erase) {
+        const bob = Math.sin(SK.t * 5 + n.x) * 2;
+        c.fillStyle = '#ffe066'; c.strokeStyle = INK; c.lineWidth = 1.5;
+        c.beginPath(); c.arc(r * 0.8, -r * 0.8 + bob, 9, 0, Math.PI * 2); c.fill(); c.stroke();
+        c.font = `15px ${NUM_FONT}`; c.fillStyle = INK; c.fillText('+', r * 0.8, -r * 0.8 + bob + 1);
+      }
+      c.restore();
+      // ad
+      c.font = `15px ${UI_FONT}`; c.fillStyle = lv > 0 ? INK : open ? 'rgba(31,29,27,0.75)' : 'rgba(31,29,27,0.4)';
+      c.fillText(n.name, n.x, n.y + (n.sig ? 0 : r) + (n.max > 1 ? 24 : 16) + (n.sig ? 28 : 0));
+    }
+    // kademe atlarken düğümün çevresine kalemle karalama
+    if (SK.anim && !SK.anim.first && SK.anim.t < SK.anim.dur) {
+      const n = SK.anim.node, k = SK.anim.t / SK.anim.dur, r = (n.sig ? 34 : 29);
+      c.strokeStyle = n.branch.color; c.lineWidth = 2.5; c.beginPath();
+      for (let i = 0; i <= 40 * k; i++) { const a = -Math.PI / 2 + i / 40 * Math.PI * 2.2; c.lineTo(n.x + Math.cos(a) * (r + noise(i) * 2), n.y + Math.sin(a) * (r + noise(i + 3) * 2)); }
+      c.stroke();
+      const a = -Math.PI / 2 + k * Math.PI * 2.2;
+      skPencil(c, n.x + Math.cos(a) * r, n.y + Math.sin(a) * r, a + Math.PI / 2);
+    }
+    // sıfırlama: silgi sayfanın üstünden geçer
+    if (SK.erase) {
+      const x = SKW * (1 - er), y = 300 + Math.sin(SK.erase.t * 18) * 200;
+      for (let k = 0; k < 3; k++) { c.fillStyle = 'rgba(232,167,181,0.6)'; c.beginPath(); c.arc(x + 30 + rand(0, 30), y + rand(-20, 20), rand(2, 4), 0, Math.PI * 2); c.fill(); }
+      c.save(); c.translate(x, y); c.rotate(-0.3);
+      c.fillStyle = '#f2a7b5'; c.strokeStyle = INK; c.lineWidth = 2; rr(c, -30, -16, 60, 32, 6); c.fill(); c.stroke();
+      c.fillStyle = '#3a6fd1'; c.fillRect(0, -16, 30, 32); c.strokeRect(0, -16, 30, 32);
+      c.restore();
+    }
+  }
+  function renderSkillInfo() {
+    const n = SK.sel, lv = skLv(n.id), b = n.branch, box = $('skInfo');
+    $('skSp').innerHTML = `<b>${save.sp}</b> yetenek puanı · harcanan ${spentSP()}/${skillTotal()}`;
+    let state;
+    if (lv >= n.max) state = '<span class="ok">Tamamlandı</span>';
+    else if (!skillOpen(n)) state = n.sig ? 'Önce bu daldaki bütün yetenekleri aç' : `Önce “${SKILL_BY[n.req].name}” yeteneğini aç`;
+    else state = `${skillCost(n, lv)} puan`;
+    const now = lv ? n.fx(lv) : 'henüz açılmadı', next = lv < n.max ? n.fx(lv + 1) : null;
+    box.innerHTML = `<div class="sk-head"><span class="sk-name" style="color:${b.color}">${n.name}</span><span class="sk-lv">${n.sig ? 'İmza yetenek' : `Kademe ${lv}/${n.max}`}</span></div>` +
+      `<div class="sk-fx">${n.sig ? n.fx() : `Şimdi: ${now}${next ? `<br>Sonraki: <b>${next}</b>` : ''}`}</div>` +
+      `<div class="sk-row"><span class="sk-state">${state}</span><button class="big sk-buy" ${canBuySkill(n) ? '' : 'disabled'}>${lv === 0 ? 'Aç' : 'Geliştir'}</button></div>`;
+    box.querySelector('.sk-buy').addEventListener('click', () => {
+      const first = skLv(n.id) === 0;
+      if (!buySkill(n)) return;
+      SK.anim = { node: n, t: 0, first, dur: first ? 0.75 : 0.5 };
+      Snd.levelUp();
+      renderSkillInfo();
+    });
+  }
+  skCanvas.addEventListener('pointerdown', e => {
+    if (S.mode !== 'skills') return;
+    const r = skCanvas.getBoundingClientRect(), x = (e.clientX - r.left) / r.width * SKW, y = (e.clientY - r.top) / r.height * SKH;
+    let best = null, bd = 48;
+    for (const n of SKILLS) { const d = Math.hypot(n.x - x, n.y - y); if (d < bd) { bd = d; best = n; } }
+    if (best) { SK.sel = best; Snd.select(); renderSkillInfo(); }
+  });
+
+  // ---------- sonsuz mod ve günlük meydan okuma ----------
+  function startEndless() { startStage(1, { endless: true }); }
+  function retry() { if (S.endless) startEndless(); else if (S.daily) startDaily(); else startStage(S.stage); }
+  const DAILY_RULES = [
+    { rule: 'kahve', name: 'Kahve günü', txt: 'Bütün sayılar kahve lekeli doğar' },
+    { rule: 'asal', name: 'Asal günü', txt: 'Asal kombosu tek asalla başlar' },
+    { rule: 'bolme', name: 'Bölme günü', txt: '÷ 2 kat hızlı dolar, ama − ve + gücü yarıya iner' },
+    { rule: 'cetvel', name: 'Cetvel yağmuru', txt: 'Haritada çok daha fazla cetvel var' },
+    { rule: 'hizli', name: 'Hızlı sayılar', txt: 'Bütün sayılar %20 hızlı' },
+    { rule: 'kesir', name: 'Kesir günü', txt: 'Özel sayıların çoğu kesirli' },
+  ];
+  const dayKey = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  // Günün tohumu tarihten gelir: herkes aynı gün aynı bölümü ve kuralı oynar
+  function dailyInfo() {
+    const key = dayKey(), rng = seeded(+key.replace(/-/g, '') * 2654435761);
+    const s = 8 + Math.floor(rng() * 33), R = DAILY_RULES[Math.floor(rng() * DAILY_RULES.length)];
+    const d = save.daily && save.daily.day === key ? save.daily : { day: key, done: false, best: 0 };
+    return { key, s, R, d };
+  }
+  function applyDailyRule(rule) {
+    if (rule === 'bolme') { S.gm.regen /= 2; S.gm.pm = 0.5; }
+    if (rule === 'cetvel') S.cfg.objR += 2;
+    if (rule === 'hizli') S.cfg.spd *= 1.2;
+    if (rule === 'kesir') S.cfg.special += 0.15;
+  }
+  function startDaily() { const I = dailyInfo(); startStage(I.s, { daily: I.R }); }
+  function showDaily() {
+    Snd.init();
+    setMode('daily');
+    const I = dailyInfo(), info = stageInfo(I.s);
+    $('dyDate').textContent = I.key;
+    $('dyCard').innerHTML = `<span class="dy-rule">${I.R.name}</span><span class="dy-txt">${I.R.txt}</span>` +
+      `<span class="dy-st">${info.world.name} · zorluk: bölüm ${I.s} · ${info.mod.name}</span>` +
+      `<span class="dy-rw">${I.d.done ? `✓ Bugün tamamlandı · en iyi süre ${I.d.best} sn` : 'Ödül: +1 yetenek puanı ve para (günde bir kez)'}</span>` +
+      `<span class="dy-st">Tamamlanan günlük: ${save.stats.daily || 0}</span>`;
+    showOverlay('daily');
+  }
+  function dailyClear() {
+    const I = dailyInfo(), first = !I.d.done, time = Math.round(S.time);
+    const money = Math.round(stageMoney(I.s) * moneyMul() * (first ? 1 : 0.25));
+    save.daily = { day: I.key, done: true, best: I.d.best ? Math.min(I.d.best, time) : time };
+    save.money += money;
+    if (first) { save.sp += 1; stat('daily'); }
+    writeSave();
+    $('clTitle').textContent = 'Günlük tamam!';
+    $('clReward').innerHTML = `+${money} para${first ? '<br>+1 yetenek puanı' : ''}`;
+    $('clTotals').textContent = `Süre: ${time} sn · bugünkü en iyi: ${save.daily.best} sn`;
+    $('btnNext').style.display = 'none';
+    Snd.win();
+    burst(S.px, S.py - 40, 40, '#d6a400');
+    setTimeout(() => { if (S.mode === 'clear') showOverlay('clear'); }, 1200);
+  }
+
+  // ---------- başarımlar ----------
+  // val(): ilerleme; goal: hedef. Ödül: para, yetenek puanı (toplam 8) ya da eşya.
+  const st_ = k => save.stats[k] || 0;
+  const ACH = [
+    { id: 'sil1', name: 'İlk silgi', desc: 'Bir sayıyı sıfırla', goal: 1, val: () => st_('kills'), rw: { money: 20 } },
+    { id: 'sil100', name: 'Silgi tozu', desc: '100 sayı sil', goal: 100, val: () => st_('kills'), rw: { money: 100 } },
+    { id: 'sil1000', name: 'Defter temizliği', desc: '1000 sayı sil', goal: 1000, val: () => st_('kills'), rw: { sp: 1 } },
+    { id: 'sil5000', name: 'Silgi ustası', desc: '5000 sayı sil', goal: 5000, val: () => st_('kills'), rw: { item: ['not_xp', 4] } },
+    { id: 'boss1', name: 'İlk boss', desc: 'Bir silgi bossunu yen', goal: 1, val: () => st_('bossKills'), rw: { money: 50 } },
+    { id: 'boss25', name: 'Silgi avcısı', desc: '25 boss yen', goal: 25, val: () => st_('bossKills'), rw: { sp: 1 } },
+    { id: 'asal5', name: 'Asal zinciri', desc: 'Asal kombosunu ×5 yap', goal: 5, val: () => st_('primeMax'), rw: { item: ['not_kombo', 3] } },
+    { id: 'kombo10', name: 'Tek mi çift mi', desc: '10 tek/çift kombosu tamamla', goal: 10, val: () => st_('combos'), rw: { money: 150 } },
+    { id: 'tanimsiz1', name: 'Sıfıra bölünmez!', desc: 'Bir paydayı sıfırla', goal: 1, val: () => st_('undef'), rw: { money: 50 } },
+    { id: 'tanimsiz20', name: 'Tanımsız uzmanı', desc: '20 paydayı sıfırla', goal: 20, val: () => st_('undef'), rw: { item: ['not_boss', 3] } },
+    { id: 'kesir50', name: 'Kesir avcısı', desc: '50 kesirli sayıyı payından sil', goal: 50, val: () => st_('fracKills'), rw: { money: 150 } },
+    { id: 'fakt30', name: 'Ünlem!', desc: '30 faktöriyel aç', goal: 30, val: () => st_('factOpen'), rw: { money: 100 } },
+    { id: 'calc1', name: 'Hesap kitap', desc: 'Bir hesap makinesi at', goal: 1, val: () => st_('calcs'), rw: { money: 30 } },
+    { id: 'calc100', name: 'Hesap bombacısı', desc: 'Hesap makinesiyle 100 sayı sil', goal: 100, val: () => st_('calcKills'), rw: { item: ['cep', 4] } },
+    { id: 'kirmizi50', name: 'Kırmızı kalem', desc: 'Kırmızı kalemle 50 sayı böl', goal: 50, val: () => st_('reds'), rw: { money: 100 } },
+    { id: 'birlesik1', name: 'Beşi bir yerde', desc: 'Bir birleştirme yap', goal: 1, val: () => st_('merges'), rw: { money: 50 } },
+    { id: 'birlesik10', name: 'Simyacı', desc: '10 birleştirme yap', goal: 10, val: () => st_('merges'), rw: { sp: 1 } },
+    { id: 'set', name: 'Takım elbise', desc: 'Bir seti tamamla', goal: 1, val: () => (activeSet() ? 1 : 0), rw: { money: 100 } },
+    { id: 'esya50', name: 'Kalemlik dolu', desc: '50 eşya topla', goal: 50, val: () => st_('items'), rw: { money: 150 } },
+    { id: 'bolum10', name: 'İlk sayfa', desc: '10 bölüm geç', goal: 10, val: () => save.cleared.length, rw: { money: 200 } },
+    { id: 'bolum50', name: 'Yarım defter', desc: '50 bölüm geç', goal: 50, val: () => save.cleared.length, rw: { sp: 1 } },
+    { id: 'bolum100', name: 'Defter bitti', desc: '100 bölümün hepsini geç', goal: 100, val: () => save.cleared.length, rw: { sp: 1, item: ['grafik', 6] } },
+    { id: 'sv10', name: 'Çalışkan', desc: 'Seviye 10 ol', goal: 10, val: () => save.level, rw: { money: 100 } },
+    { id: 'sv30', name: 'Sınıf birincisi', desc: 'Seviye 30 ol', goal: 30, val: () => save.level, rw: { sp: 1 } },
+    { id: 'yetenek1', name: 'Yeni yetenek', desc: 'Bir yetenek aç', goal: 1, val: () => spentSP(), rw: { money: 30 } },
+    { id: 'imza', name: 'İmza', desc: 'Bir imza yetenek aç', goal: 1, val: () => SKILLS.filter(n => n.sig && skLv(n.id)).length, rw: { money: 300 } },
+    { id: 'sonsuz10', name: 'Sonsuz yolda', desc: 'Sonsuz modda 10. dalgaya ulaş', goal: 10, val: () => save.endlessWave, rw: { money: 100 } },
+    { id: 'sonsuz30', name: 'Dayanıklı', desc: 'Sonsuz modda 30. dalgaya ulaş', goal: 30, val: () => save.endlessWave, rw: { sp: 1 } },
+    { id: 'sonsuz50', name: 'Sonsuzluk', desc: 'Sonsuz modda 50. dalgaya ulaş', goal: 50, val: () => save.endlessWave, rw: { item: ['grafik', 5] } },
+    { id: 'gunluk1', name: 'Günaydın', desc: 'Bir günlük meydan okuma tamamla', goal: 1, val: () => st_('daily'), rw: { money: 100 } },
+    { id: 'gunluk7', name: 'Bir hafta', desc: '7 günlük meydan okuma tamamla', goal: 7, val: () => st_('daily'), rw: { sp: 1 } },
+    { id: 'atilma100', name: 'Fırtına', desc: '100 kez atıl', goal: 100, val: () => st_('dashes'), rw: { money: 100 } },
+    { id: 'kopya', name: 'Kopya çeken', desc: 'Kopya kâğıdıyla diril', goal: 1, val: () => st_('revives'), rw: { money: 100 } },
+  ];
+  const rwText = rw => [rw.sp ? `+${rw.sp} yetenek puanı` : '', rw.money ? `+${rw.money} para` : '', rw.item ? `${RARITY[rw.item[1]].name} ${TYPE_BY[rw.item[0]].name}` : ''].filter(Boolean).join(' · ');
+  function statMax(k, v) { if (v > st_(k)) { save.stats[k] = v; achCheck(); } }
+  let achQueue = [], achShowing = false;
+  function achCheck() {
+    if (!save.ach) save.ach = {};
+    let got = false;
+    for (const A of ACH) {
+      if (save.ach[A.id] || A.val() < A.goal) continue;
+      save.ach[A.id] = Date.now(); got = true;
+      if (A.rw.money) save.money += A.rw.money;
+      if (A.rw.sp) save.sp += A.rw.sp;
+      if (A.rw.item) addToBag(A.rw.item[0], A.rw.item[1]);
+      achQueue.push(A);
+    }
+    if (got) { writeSave(); showAchToast(); }
+  }
+  function showAchToast() {
+    if (achShowing || !achQueue.length) return;
+    const A = achQueue.shift(), el = $('achToast');
+    achShowing = true;
+    el.innerHTML = `<span class="t">Başarım!</span><span class="n">${A.name}</span><span class="r">${rwText(A.rw)}</span>`;
+    el.classList.remove('show'); void el.offsetWidth; el.classList.add('show');
+    Snd.win();
+    setTimeout(() => { el.classList.remove('show'); achShowing = false; setTimeout(showAchToast, 300); }, 2600);
+  }
+  let achBack = null;
+  function showAch(back) {
+    if (back) achBack = back;
+    setMode('ach');
+    const done = ACH.filter(A => save.ach[A.id]).length;
+    $('achSum').textContent = `${done}/${ACH.length} başarım`;
+    $('achList').innerHTML = ACH.map(A => {
+      const ok = !!save.ach[A.id], v = Math.min(A.goal, A.val());
+      return `<div class="ach${ok ? ' ok' : ''}"><span class="ck">${ok ? '✓' : ''}</span><span class="bd"><span class="nm">${A.name}</span>` +
+        `<span class="ds">${A.desc}${!ok && A.goal > 1 ? ` · ${v}/${A.goal}` : ''}</span>` +
+        (!ok && A.goal > 1 ? `<span class="bar"><i style="width:${Math.round(v / A.goal * 100)}%"></i></span>` : '') +
+        `</span><span class="rw">${rwText(A.rw)}</span></div>`;
+    }).join('');
+    showOverlay('ach');
   }
 
   function pauseGame() { if (S.mode !== 'play') return; syncProgress(); setMode('pause'); S.pointer.down = false; S.keyFire = false; S.keys = {}; S.stick = null; S.aimTouch = null; showOverlay('pause'); }
@@ -1772,20 +2533,44 @@
     if (save.refund) { $('menuTotals').textContent += ` · Eski eşyaların ${save.refund} paraya çevrildi`; delete save.refund; writeSave(); }
     showOverlay('menu');
   }
+  const moneyMul = () => 1 + (S.gm ? S.gm.money / 100 : 0);
+
+  // Can bitti: kopya kâğıdı varsa bölümde bir kez yarım canla diril
+  function playerDown() {
+    if (S.gm && S.gm.revive && !S.revived) {
+      S.revived = true;
+      S.hp = Math.ceil(S.maxHp / 2); S.iframes = 2.5; S.burnT = 0;
+      burst(S.px, S.py - 30, 30, '#c98a00');
+      popup(S.px, S.py - 120, [{ text: 'Kopya kâğıdı!', color: '#c98a00', size: 34, font: NUM_FONT }, { text: 'Yarım canla dirildin', color: INK, size: 20, font: UI_FONT }], 1.8);
+      Snd.win();
+      stat('revives');
+      return;
+    }
+    gameOver();
+  }
+
   function gameOver() {
     syncProgress();
     setMode('over');
     S.pointer.down = false; S.stick = null; S.aimTouch = null; S.quiz = null;
-    // bölüm ilerlemesine göre para: geçilen dalga oranında
     const cleared = Math.max(0, S.wave - 1);
-    const money = Math.floor(stageMoney(S.stage) * cleared / WAVES);
+    let money;
+    if (S.endless) {
+      // sonsuz mod: skor = RP, her geçilen dalga 5 para
+      money = Math.floor(5 * cleared * moneyMul());
+      const best = S.rp > save.endlessBest;
+      if (best) save.endlessBest = S.rp;
+      $('ovSub').textContent = `Sonsuz mod · Dalga ${S.wave} · Skor ${S.rp} RP`;
+      $('ovBest').textContent = best ? `Yeni rekor! · Toplam: ${save.money + money} para` : `Rekor: ${save.endlessBest} RP · en uzun dalga ${save.endlessWave} · Toplam: ${save.money + money} para`;
+    } else {
+      // bölüm ilerlemesine göre para: geçilen dalga oranında
+      money = Math.floor(stageMoney(S.stage) * cleared / WAVES * moneyMul());
+      $('ovSub').textContent = `${S.daily ? 'Günlük meydan okuma' : `Bölüm ${S.stage}`} · Dalga ${S.wave}/${WAVES} · Seviye ${S.level}`;
+      $('ovBest').textContent = `Toplam: ${save.money + money} para`;
+    }
     save.money += money;
     writeSave();
-    $('ovStage').textContent = S.stage;
-    $('ovWave').textContent = S.wave;
-    $('ovLevel').textContent = S.level;
     $('ovRp').textContent = `+${money}`;
-    $('ovBest').textContent = `Toplam: ${save.money} para`;
     setTimeout(() => { if (S.mode === 'over') showOverlay('over'); }, 900);
   }
 
@@ -1793,6 +2578,7 @@
   function update(dt) {
     if (S.mode !== 'play') return;
     updatePlayer(dt);
+    S.time += dt;
 
     S.fireCD -= dt;
     const firing = (S.pointer.down && S.pointer.mouse) || S.keyFire || !!S.aimTouch;
@@ -1809,7 +2595,7 @@
     for (let i = 2; i < NW; i++) {
       if (S.ammo[i] < S.ammoCap) {
         S.ammoT[i] += dt;
-        if (S.ammoT[i] >= AMMO_REGEN) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
+        if (S.ammoT[i] >= S.gm.regen) { S.ammoT[i] = 0; S.ammo[i]++; S.cardShake[i] = 0.6; Snd.ammo(); }
       } else S.ammoT[i] = 0;
     }
     S.iframes = Math.max(0, S.iframes - dt);
@@ -1840,9 +2626,9 @@
         S.bullets.length = 0;
         S.fires.length = 0; S.burnT = 0;
         syncProgress();
-        if (S.wave >= WAVES) { stageClear(); return; }
+        if (!S.endless && S.wave >= WAVES) { stageClear(); return; }
         S.nextWaveT = 2.2;
-        const bonus = S.wave * 10, heal = Math.min(isBossWave(S.wave) ? 30 : 10, S.maxHp - S.hp);
+        const bonus = S.wave * 10, heal = Math.min((isBossWave(S.wave) ? 30 : 10) + S.gm.waveHeal, S.maxHp - S.hp);
         S.rp += bonus; S.rpPop = 1;
         S.hp += heal;
         S.banner = { text: isBossWave(S.wave) ? 'Boss silindi!' : 'Dalga temiz!', sub: `+${bonus} RP${heal > 0 ? ` · +${heal} can` : ''}`, t: 0, life: 2.0 };
@@ -1861,11 +2647,22 @@
     updateCompass(dt);
     updateStaplers(dt);
     updateInks(dt);
+    updateCalcs(dt);
     updateBullets(dt);
     updateFires(dt);
     if (S.mode !== 'play') return;
     updateOrbs(dt);
     updateItems(dt);
+  }
+
+  const DASH_SPEED = 820, DASH_TIME = 0.2, DASH_CD = 3;
+  function tryDash() {
+    if (S.mode !== 'play' || !S.gm || !S.gm.dash || S.dashCD > 0) return;
+    S.dashDir = S.moveDir != null ? S.moveDir : S.aim;
+    S.dashT = DASH_TIME; S.dashCD = DASH_CD;
+    Snd.dash();
+    burst(S.px, S.py - 20, 8, '#2f6fd1');
+    stat('dashes');
   }
 
   function updatePlayer(dt) {
@@ -1885,6 +2682,15 @@
     const ms = MOVE_SPEED * moveMul();
     S.pvx += (mx * ms - S.pvx) * r;
     S.pvy += (my * ms - S.pvy) * r;
+    S.moveDir = ml > 0.1 ? Math.atan2(my, mx) : null;
+    // atılma: kısa süre hızlı kayar, hasar almaz
+    S.dashCD = Math.max(0, (S.dashCD || 0) - dt);
+    if (S.dashT > 0) {
+      S.dashT -= dt;
+      S.pvx = Math.cos(S.dashDir) * DASH_SPEED; S.pvy = Math.sin(S.dashDir) * DASH_SPEED;
+      S.iframes = Math.max(S.iframes, 0.12);
+      addPart('line', S.px + rand(-10, 10), S.py - 20 + rand(-25, 25), -S.pvx * 0.2, -S.pvy * 0.2, 0.25, '#2f6fd1', 2.5);
+    }
     S.px += S.pvx * dt;
     S.py += S.pvy * dt;
     // devrilmiş cetveller duvardır: ayak noktası içlerinden geçemez
@@ -1925,8 +2731,13 @@
       s.x += s.vx * dt; s.y += s.vy * dt;
       // kalem yalnızca ekranda görünen düşmanlara değer
       for (const e of S.enemies) {
-        if (e.dead || e.write < 1 || !onScreen(e)) continue;
-        if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 12) { hitEnemy(e, s); s.dead = true; break; }
+        if (e.dead || e.undef || e.write < 1 || !onScreen(e)) continue;
+        if (Math.hypot(e.x - s.x, e.y - s.y) < e.r + 12) {
+          hitEnemy(e, s); s.dead = true;
+          // çift vuruş yeteneği: aynı atış bir kez daha işler
+          if (!e.dead && S.gm.dbl && Math.random() < S.gm.dbl) { addLabel(e.x, e.y - e.r - 20, 'Çift!', '#d43a2f', 22); hitEnemy(e, s); }
+          break;
+        }
       }
       if (!onScreen(s, 30)) s.dead = true;
     }
@@ -1965,6 +2776,7 @@
           }
         }
       }
+      if (e.undef) { updateUndef(e, dt); if (S.mode !== 'play') return; continue; }
       if (e.heal) {
         e.healPulse = Math.max(0, e.healPulse - dt * 1.5);
         e.healT -= dt;
@@ -1992,7 +2804,7 @@
       e.wob += dt * 2.2;
       const nx = -dy / d, ny = dx / d, w = Math.sin(e.wob) * 0.45;
       if (e.slowT > 0) e.slowT -= dt;
-      const spd = e.spd * (e.chain ? 0.5 : 1) * (e.slowT > 0 ? 0.5 : 1);
+      const spd = e.spd * (e.chain ? (S.gm && S.gm.usta >= 3 ? 0.3 : 0.5) : 1) * (e.slowT > 0 ? 0.5 : 1);
       let tx = (dx / d + nx * w) * spd, ty = (dy / d + ny * w) * spd;
       if (e.trap) { tx = Math.cos(e.wob * 0.4 + e.id) * e.spd; ty = Math.sin(e.wob * 0.3 + e.id * 2) * e.spd; }
       else if (e.heal && d < 230) { tx = (-dx / d * 0.6 + nx * w) * e.spd; ty = (-dy / d * 0.6 + ny * w) * e.spd; }   // şifacı arkada kalır
@@ -2033,13 +2845,13 @@
     for (const o of S.orbs) {
       o.age += dt;
       const dx = cx - o.x, dy = cy - o.y, d = Math.hypot(dx, dy) || 1;
-      if (o.age > 0.35 || d < 140) {
+      if (o.age > 0.35 || d < 140 * S.gm.magnet) {
         const pull = 900 + o.age * 1200;
         o.vx += dx / d * pull * dt; o.vy += dy / d * pull * dt;
         o.vx *= Math.pow(0.15, dt); o.vy *= Math.pow(0.15, dt);
       } else { o.vx *= Math.pow(0.02, dt); o.vy *= Math.pow(0.02, dt); }
       o.x += o.vx * dt; o.y += o.vy * dt;
-      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val); if (S.mode !== 'play') break; }
+      if (d < 24) { o.dead = true; Snd.xp(); gainXP(o.val * (1 + S.gm.xp / 100)); if (S.mode !== 'play') break; }
     }
     S.orbs = S.orbs.filter(o => !o.dead);
   }
@@ -2146,6 +2958,35 @@
         const bw = ctx.measureText(bt).width;
         drawText(bt, -8, 4, 46, color, NUM_FONT, e.id * 7 + boil);
         drawText(String(e.exp), bw / 2 + 2, -18, 26, '#0f7f8f', NUM_FONT, e.id * 3 + boil);
+      } else if (e.den != null) {
+        // kesirli sayı: pay / çizgi / payda. Tanımsızken titrer, mor yanıp söner
+        const U = e.undef, arm = U && U.phase === 'arm';
+        const blink = arm && Math.floor(U.t * (4 + U.t * 6)) % 2 === 0;
+        const jit = U ? 2.5 : 0, col = U ? (blink ? RED : '#8e44d8') : color;
+        if (U) ctx.translate(rand(-jit, jit), rand(-jit, jit));
+        ctx.font = `34px ${NUM_FONT}`;
+        const tw = Math.max(ctx.measureText(fmt(e.value)).width, ctx.measureText(String(e.den)).width) + 10;
+        drawText(fmt(e.value), 0, -18, 34, col, NUM_FONT, e.id * 7 + boil);
+        ctx.strokeStyle = col; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(-tw / 2, 1 + noise(e.id + boil) * 1.2); ctx.lineTo(tw / 2, 1 + noise(e.id + boil + 4) * 1.2); ctx.stroke();
+        drawText(String(e.den), 0, 21, 34, U ? col : '#0f7f8f', NUM_FONT, e.id * 5 + boil);
+        if (U) {
+          ctx.font = `15px ${NUM_FONT}`; ctx.fillStyle = '#8e44d8'; ctx.fillText('TANIMSIZ', 0, -e.r - 8);
+          if (arm) {
+            ctx.strokeStyle = RED; ctx.lineWidth = 3; ctx.globalAlpha = 0.8;
+            ctx.beginPath(); ctx.arc(0, 0, e.r + 6, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (1 - U.t / UNDEF_ARM)); ctx.stroke();
+            ctx.globalAlpha = 0.18 + (blink ? 0.15 : 0); ctx.fillStyle = RED;
+            ctx.beginPath(); ctx.arc(0, 0, UNDEF_R, 0, Math.PI * 2); ctx.fill();
+            ctx.globalAlpha = 1;
+          }
+        }
+      } else if (e.fact) {
+        // faktöriyel: sayı + turkuaz ünlem
+        const bt = fmt(e.value);
+        ctx.font = `46px ${NUM_FONT}`;
+        const bw = ctx.measureText(bt).width;
+        drawText(bt, -9, 0, 46, color, NUM_FONT, e.id * 7 + boil);
+        drawText('!', bw / 2 + 4, 0, 46, '#0f7f8f', NUM_FONT, e.id * 3 + boil);
       } else {
         drawText(fmt(e.value), 0, 0, 46, color, NUM_FONT, e.id * 7 + boil);
         if (e.armor > 0) {
@@ -2285,9 +3126,9 @@
       ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
       if (ready && C.prog > 0) {
         ctx.strokeStyle = '#0f7f8f'; ctx.lineWidth = 6;
-        ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (C.prog / COMPASS_NEED)); ctx.stroke();
+        ctx.beginPath(); ctx.arc(C.x, C.y, COMPASS_ZONE, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * (C.prog / compassNeed())); ctx.stroke();
         ctx.font = `20px ${NUM_FONT}`; ctx.textAlign = 'center'; ctx.fillStyle = '#0f7f8f';
-        ctx.fillText(`${Math.ceil(COMPASS_NEED - C.prog)}`, C.x, C.y - COMPASS_ZONE - 12);
+        ctx.fillText(`${Math.ceil(compassNeed() - C.prog)}`, C.x, C.y - COMPASS_ZONE - 12);
       }
       // ayakta duran pergel
       ctx.strokeStyle = INK; ctx.lineWidth = 4; ctx.lineCap = 'round';
@@ -2509,6 +3350,42 @@
       for (const [x, y, r, col] of [[22, -18, 3.5, '#e0407a'], [27, -11, 2, '#2f6fd1'], [16, -24, 2, '#f2c230']]) { c.fillStyle = col; c.beginPath(); c.arc(x, y, r, 0, Math.PI * 2); c.fill(); }
     },
   };
+  // Hesap makinesi: gövde, yeşil ekran, tuşlar. model: cep | bilimsel | grafik
+  function drawCalcArt(c, model) {
+    c.save(); c.rotate(-0.12);
+    c.lineWidth = 2; c.strokeStyle = INK; c.lineJoin = 'round';
+    const tall = model === 'grafik', w = tall ? 30 : 32, h = tall ? 46 : 42, body = { cep: '#2c2f36', bilimsel: '#3a4a6b', grafik: '#1f1d1b' }[model];
+    c.fillStyle = body; rr(c, -w / 2, -h / 2, w, h, 5); c.fill(); c.stroke();
+    // ekran
+    const sh = tall ? 16 : 9;
+    c.fillStyle = '#b9c9a3'; rr(c, -w / 2 + 4, -h / 2 + 4, w - 8, sh, 2); c.fill();
+    c.strokeStyle = '#1f2a17'; c.lineWidth = 1.2;
+    if (tall) { c.beginPath(); c.moveTo(-w / 2 + 6, -h / 2 + 16); c.quadraticCurveTo(-2, -h / 2 + 2, w / 2 - 6, -h / 2 + 12); c.stroke(); }
+    else { c.font = `8px ${NUM_FONT}`; c.fillStyle = '#1f2a17'; c.textAlign = 'right'; c.textBaseline = 'middle'; c.fillText('0', w / 2 - 6, -h / 2 + 9); }
+    // tuşlar
+    const cols = model === 'bilimsel' ? 4 : 3, rows = tall ? 3 : 4, kx0 = -w / 2 + 5, ky0 = -h / 2 + sh + 7, kw = (w - 10) / cols, kh = (h - sh - 12) / rows;
+    for (let i = 0; i < cols; i++) for (let j = 0; j < rows; j++) {
+      c.fillStyle = (i === cols - 1 && j === rows - 1) ? '#ffe066' : (j === 0 && model === 'bilimsel' ? '#8fa3c9' : '#e9edf2');
+      c.fillRect(kx0 + i * kw + 0.8, ky0 + j * kh + 0.8, kw - 1.6, kh - 1.6);
+    }
+    c.restore();
+  }
+  // Yapışkan not: renkli kare, kıvrık köşe, üstünde sembol
+  function drawNoteArt(c, color, sym) {
+    c.save(); c.rotate(0.06);
+    c.fillStyle = 'rgba(0,0,0,0.12)'; c.fillRect(-18, -17, 38, 38);
+    c.fillStyle = color; c.beginPath(); c.moveTo(-20, -20); c.lineTo(20, -20); c.lineTo(20, 10); c.lineTo(10, 20); c.lineTo(-20, 20); c.closePath(); c.fill();
+    c.strokeStyle = 'rgba(31,29,27,0.55)'; c.lineWidth = 1.5; c.stroke();
+    c.fillStyle = 'rgba(0,0,0,0.12)'; c.beginPath(); c.moveTo(20, 10); c.lineTo(10, 10); c.lineTo(10, 20); c.closePath(); c.fill(); c.stroke();
+    c.fillStyle = 'rgba(205,200,180,0.75)'; c.fillRect(-9, -24, 18, 8);
+    c.font = `${sym.length > 1 ? 15 : 19}px ${NUM_FONT}`; c.fillStyle = INK; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText(sym, -1, -2);
+    c.strokeStyle = 'rgba(31,29,27,0.35)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(-13, 11); c.lineTo(5, 11); c.stroke();
+    c.restore();
+  }
+  for (const m of ['cep', 'bilimsel', 'grafik']) GEAR_ART[m] = c => drawCalcArt(c, m);
+  for (const T of ITEM_TYPES) if (T.slot === 'note') GEAR_ART[T.id] = c => drawNoteArt(c, T.note, T.sym);
+
   function drawGearArt(c, id, scale = 1) {
     c.save(); c.scale(scale, scale);
     (GEAR_ART[id] || (() => {}))(c);
@@ -2574,8 +3451,8 @@
   }
 
   function drawCombo() {
-    if (S.prime >= PRIME_START) {
-      const txt = S.prime > PRIME_START ? `Asal sayı kombosu ×${S.prime - PRIME_START}` : 'Asal sayı kombosu';
+    if (S.prime >= primeStart()) {
+      const txt = S.prime > primeStart() ? `Asal sayı kombosu ×${S.prime - primeStart()}` : 'Asal sayı kombosu';
       ctx.save();
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
       ctx.font = `22px ${NUM_FONT}`; ctx.lineWidth = 5; ctx.strokeStyle = PAPER;
@@ -2586,8 +3463,9 @@
       ctx.restore();
     }
     const C = S.combo;
-    if (C.n < COMBO_SHOW || C.n >= COMBO_GOAL) return;
-    const txt = `${COMBO_GOAL - C.n} ${C.par ? 'tek' : 'çift'} kaldı`;
+    const goal = COMBO_GOAL - (S.gm ? S.gm.combo : 0);
+    if (C.n < COMBO_SHOW || C.n >= goal) return;
+    const txt = `${goal - C.n} ${C.par ? 'tek' : 'çift'} kaldı`;
     ctx.save();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
     ctx.font = `22px ${NUM_FONT}`; ctx.lineWidth = 5; ctx.strokeStyle = PAPER;
@@ -2844,6 +3722,38 @@
     }
   }
 
+  // Sağ alttaki eylem butonları (atılma, hesap makinesi): telefonda dokunulur, bilgisayarda da tıklanabilir
+  function actionButtons() {
+    const out = [];
+    if (!S.gm) return out;
+    let y = PLAY_BOTTOM - 60;
+    if (S.gm.dash) { out.push({ id: 'dash', x: W - 58, y, r: 34, cd: S.dashCD / DASH_CD, label: '→', key: 'Shift' }); y -= 86; }
+    if (S.gm.calc) { out.push({ id: 'calc', x: W - 58, y, r: 38, cd: S.calcCD / S.gm.calc.cd, label: '', key: 'F' }); }
+    return out;
+  }
+  function actionAt(x, y) {
+    for (const b of actionButtons()) if (Math.hypot(x - b.x, y - b.y) < b.r + 8) return b.id;
+    return null;
+  }
+  function drawActionButtons() {
+    if (S.mode !== 'play') return;
+    for (const b of actionButtons()) {
+      ctx.save(); ctx.translate(b.x, b.y);
+      const ready = b.cd <= 0, held = b.id === 'calc' && S.calcHold;
+      ctx.globalAlpha = ready ? 0.92 : 0.6;
+      ctx.fillStyle = held ? '#ffe066' : '#fbf8f1'; ctx.strokeStyle = INK; ctx.lineWidth = 2.5;
+      ctx.beginPath(); ctx.arc(0, 0, b.r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      if (b.id === 'calc') { ctx.save(); ctx.scale(0.95, 0.95); drawGearArt(ctx, S.gm.calc.type); ctx.restore(); }
+      else { ctx.font = `30px ${NUM_FONT}`; ctx.fillStyle = '#2f6fd1'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(b.label, 0, 2); }
+      if (!ready) {
+        ctx.globalAlpha = 0.55; ctx.fillStyle = 'rgba(31,29,27,0.45)';
+        ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, b.r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * clamp(b.cd, 0, 1)); ctx.closePath(); ctx.fill();
+      }
+      if (!IS_TOUCH) { ctx.globalAlpha = 0.6; ctx.font = `13px ${UI_FONT}`; ctx.fillStyle = INK; ctx.textAlign = 'center'; ctx.fillText(b.key, 0, b.r + 12); }
+      ctx.restore();
+    }
+  }
+
   const hexA = (hex, a) => hex + Math.round(clamp(a, 0, 1) * 255).toString(16).padStart(2, '0');
   function drawShots() {
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
@@ -2902,7 +3812,7 @@
     }
     ctx.globalAlpha = 1;
     for (const k of S.inks) {
-      const life = 1 - k.t / INK_LIFE, grow = Math.min(1, k.t * 6);
+      const life = 1 - k.t / S.gm.inkLife, grow = Math.min(1, k.t * 6);
       ctx.save(); ctx.translate(k.x, k.y);
       ctx.globalAlpha = Math.min(0.8, life * 1.5);
       ctx.fillStyle = '#1d3d7a';
@@ -3105,13 +4015,13 @@
     if (bf.length) { ctx.textAlign = 'center'; ctx.font = `16px ${UI_FONT}`; ctx.fillStyle = '#2f6fd1'; ctx.fillText(bf.join('   '), W / 2, 92); }
     // bölüm + dalga
     ctx.textAlign = 'right';
-    drawText(`Bölüm ${S.stage}`, W - 24, 46, 30, S.stage % PER_WORLD === 0 ? RED : INK, UI_FONT, boil + 9);
+    drawText(S.endless ? 'Sonsuz' : S.daily ? 'Günlük' : `Bölüm ${S.stage}`, W - 24, 46, 30, S.endless || S.daily ? '#7a4bd8' : S.stage % PER_WORLD === 0 ? RED : INK, UI_FONT, boil + 9);
     const left = Math.max(0, S.waveTotal - S.resolved);
     const boss = isBossWave(S.wave);
     ctx.font = `20px ${UI_FONT}`; ctx.fillStyle = boss ? '#e0407a' : INK;
     const timed = S.waveActive && S.waveTime > 0;
     const tLeft = Math.max(0, Math.ceil(S.waveLeft));
-    ctx.fillText(`Dalga ${Math.max(1, S.wave)}/${WAVES}${boss ? ' · BOSS' : ` · ${left} kaldı`}`, W - 24 - (timed ? 58 : 0), 76);
+    ctx.fillText(`Dalga ${Math.max(1, S.wave)}${S.endless ? '' : '/' + WAVES}${boss ? ' · BOSS' : ` · ${left} kaldı`}`, W - 24 - (timed ? 58 : 0), 76);
     if (timed) {
       const urgent = tLeft <= 5;
       ctx.font = `${urgent ? 24 : 20}px ${NUM_FONT}`; ctx.fillStyle = urgent && Math.floor(clock * 4) % 2 ? RED : (urgent ? '#e0453a' : '#0f7f8f');
@@ -3163,7 +4073,7 @@
       else {
         ctx.fillText(`${S.ammo[i]}/${S.ammoCap}`, 0, CARD_H / 2 - 24);
         // bir sonraki mermiye kalan süre
-        const k = S.ammo[i] < S.ammoCap ? S.ammoT[i] / AMMO_REGEN : 1;
+        const k = S.ammo[i] < S.ammoCap ? S.ammoT[i] / (S.gm ? S.gm.regen : AMMO_REGEN) : 1;
         ctx.globalAlpha = 1;
         ctx.fillStyle = 'rgba(31,29,27,0.12)'; ctx.fillRect(-36, CARD_H / 2 - 12, 72, 5);
         ctx.fillStyle = '#0f7f8f'; ctx.fillRect(-36, CARD_H / 2 - 12, 72 * k, 5);
@@ -3213,6 +4123,7 @@
     }
   }
 
+  const MENU_MODES = ['menu', 'stages', 'gear', 'shop', 'skills', 'ach', 'daily'];
   function render() {
     const boil = Math.floor(clock * 9);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -3220,7 +4131,7 @@
     const sx = canvas.width / W, sy = canvas.height / H;
     const ox = S.shake > 0 ? rand(-1, 1) * S.shake : 0, oy = S.shake > 0 ? rand(-1, 1) * S.shake : 0;
     ctx.setTransform(sx, 0, 0, sy, (ox - S.cam.x) * sx, (oy - S.cam.y) * sy);
-    const inGame = !['menu', 'stages', 'gear', 'shop'].includes(S.mode);
+    const inGame = !MENU_MODES.includes(S.mode);
     drawPaper();
     // dünya: yalnızca oyun alanında görünür
     ctx.save();
@@ -3233,6 +4144,7 @@
     drawOrbs();
     drawChains();
     drawEnemies(boil);
+    if (inGame) drawCalcs();
     if (inGame) { drawEraserOnPlayer(); drawPlayer(boil); drawRulers(boil, true); drawStaplers(boil, true); drawCombo(); }
     drawShots();
     drawBullets();
@@ -3244,7 +4156,8 @@
     ctx.setTransform(sx, 0, 0, sy, 0, 0);
     if (inGame) drawOffscreen();
     drawTouchControls();
-    if (!['menu', 'stages', 'gear', 'shop'].includes(S.mode)) { drawHUD(boil); drawBossBar(); }
+    drawActionButtons();
+    if (!MENU_MODES.includes(S.mode)) { drawHUD(boil); drawBossBar(); }
     drawCards(boil);
     if (S.hurt > 0) {
       ctx.fillStyle = `rgba(212,58,47,${S.hurt * 0.18})`;
@@ -3596,10 +4509,14 @@
     const mouse = e.pointerType === 'mouse';
     S.pointer.mouse = mouse;
     if (S.mode !== 'play') return;
+    const act = actionAt(p.x, p.y);
+    if (act === 'dash') { tryDash(); return; }
+    if (act === 'calc') { startCalcHold(e.pointerId); return; }
     const c = cardAt(p.x, p.y);
     if (c >= 0) { select(c); return; }
     if (p.y > PLAY_BOTTOM + 10) return;
     try { canvas.setPointerCapture(e.pointerId); } catch (err) { /* yakalanamayan işaretçi: yok say */ }
+    if (mouse && e.button === 2) { S.pointer.x = p.x; S.pointer.y = p.y; S.pointer.inPlay = true; startCalcHold(e.pointerId); return; }
     if (mouse) {
       S.pointer.x = p.x; S.pointer.y = p.y; S.pointer.down = true; S.pointer.inPlay = true;
       if (S.fireCD <= 0) fire();
@@ -3623,6 +4540,7 @@
     }
   });
   const release = e => {
+    if (S.calcHold && S.calcHold.id === e.pointerId) releaseCalc(e.pointerId);
     if (S.stick && S.stick.id === e.pointerId) S.stick = null;
     if (S.aimTouch && S.aimTouch.id === e.pointerId) S.aimTouch = null;
     if (e.pointerType === 'mouse') S.pointer.down = false;
@@ -3665,15 +4583,18 @@
       else if (e.code === 'KeyQ') select((S.sel + NW - 1) % NW);
       else if (e.code === 'KeyE') select((S.sel + 1) % NW);
       else if (e.code === 'Space') { S.keyFire = true; e.preventDefault(); }
+      else if (e.key === 'Shift') tryDash();
+      else if (e.code === 'KeyF') startCalcHold('key');
       else if (e.key === 'Escape' || e.code === 'KeyP') pauseGame();
     } else if (S.mode === 'pause' && (e.key === 'Escape' || e.code === 'KeyP')) resumeGame();
     else if (S.mode === 'menu' && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startGame(); }
     else if (S.mode === 'gear' && gearStage && e.key === 'Enter') { e.preventDefault(); startStage(gearStage); }
-    else if (S.mode === 'over' && $('over').classList.contains('show') && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); startStage(S.stage); }
+    else if (S.mode === 'over' && $('over').classList.contains('show') && (e.key === 'Enter' || e.code === 'Space')) { e.preventDefault(); retry(); }
   });
   window.addEventListener('keyup', e => {
     if (MOVE_KEYS[e.code]) S.keys[MOVE_KEYS[e.code]] = false;
     if (e.code === 'Space') S.keyFire = false;
+    if (e.code === 'KeyF') releaseCalc('key');
   });
   window.addEventListener('blur', () => { S.pointer.down = false; S.keyFire = false; S.keys = {}; pauseGame(); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
@@ -3685,7 +4606,7 @@
   btnMute.addEventListener('click', () => { Snd.muted = !Snd.muted; localStorage.setItem('sm_muted', Snd.muted ? '1' : '0'); syncMute(); });
   $('btnPause').addEventListener('click', pauseGame);
   $('btnStart').addEventListener('click', startGame);
-  $('btnRetry').addEventListener('click', () => startStage(S.stage));
+  $('btnRetry').addEventListener('click', retry);
   $('btnOverStages').addEventListener('click', startGame);
   $('btnNext').addEventListener('click', () => showGear(Math.min(STAGES, S.stage + 1)));
   $('btnGearGo').addEventListener('click', () => { if (gearStage) startStage(gearStage); });
@@ -3697,7 +4618,24 @@
   $('btnStagesShop').addEventListener('click', () => showShop(showStages));
   $('btnShopBag').addEventListener('click', () => showGear(gearStage));
   $('btnShopBack').addEventListener('click', () => shopBack());
+  $('btnShopReset').addEventListener('click', () => {
+    if (!resetSkills()) return;
+    Snd.poof(); renderShop();
+    showSkills(() => showShop());
+    SK.erase = { t: 0 };
+  });
   $('btnClearStages').addEventListener('click', startGame);
+  $('btnMenuEndless').addEventListener('click', startEndless);
+  $('btnMenuDaily').addEventListener('click', showDaily);
+  $('btnMenuAch').addEventListener('click', () => { Snd.init(); showAch(toMenu); });
+  $('btnDailyGo').addEventListener('click', startDaily);
+  $('btnDailyBack').addEventListener('click', toMenu);
+  $('btnAchBack').addEventListener('click', () => (achBack || toMenu)());
+  $('btnMenuSkills').addEventListener('click', () => { Snd.init(); showSkills(toMenu); });
+  $('btnStagesSkills').addEventListener('click', () => showSkills(showStages));
+  $('btnClearSkills').addEventListener('click', () => showSkills(() => showGear(Math.min(STAGES, S.stage + 1))));
+  $('btnSkillsBack').addEventListener('click', () => (SK.back || toMenu)());
+  window.addEventListener('resize', () => { if (S.mode === 'skills') resizeSkills(); });
   $('btnStagesBack').addEventListener('click', toMenu);
   for (const b of document.querySelectorAll('#quiz [data-k]')) b.addEventListener('click', () => quizKey(b.dataset.k));
   $('btnResume').addEventListener('click', resumeGame);
@@ -3709,6 +4647,7 @@
   if (/[?&]debug\b/.test(location.search)) {
     window.__sm = {
       get S() { return S; }, get save() { return save; }, damagePlayer, render, update, updateFx, spawnEnemy, spawnSpec, isPrime, dropPerma, ITEM_TYPES, RARITY, gearMods, showGear, showShop, shopStock, addToBag, rollRarity, waveTimeUp, stapleEnemies, onScreen, spawnBoss, dropItem, nudge, startGame, startStage, showStages, syncProgress, fire, gainXP, chooseUpgrade, openQuiz, quizKey, resolveQuiz, makeQuestion, stageCfg, bossHp, BOSS_TYPES, bossFor, wPow, xpNeed,
+      startEndless, startDaily, showDaily, showAch, achCheck, ACH, gameOver, dailyInfo, endlessCfg, startWave,
       seekIntro(t) { if (S.mode !== 'intro') startIntro(); introT = t; }, INTRO_LEN,
     };
   }

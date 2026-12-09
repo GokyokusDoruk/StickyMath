@@ -9,7 +9,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gochi+Hand&family=Permanent+Marker&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=16">
+  <link rel="stylesheet" href="style.css?v=17">
 </head>
 <body>
   <div id="wrap" data-mode="menu">
@@ -35,8 +35,16 @@
         <li>Seviye atla, silahlarını <b>geliştir</b></li>
       </ul>
       <button class="big" id="btnStart">Oyna</button>
-      <button id="btnMenuGear">Çanta</button>
-      <button id="btnMenuShop">Kantin</button>
+      <div class="menu-row">
+        <button id="btnMenuEndless">Sonsuz mod</button>
+        <button id="btnMenuDaily">Günlük</button>
+        <button id="btnMenuAch">Başarımlar</button>
+      </div>
+      <div class="menu-row">
+        <button id="btnMenuGear">Çanta</button>
+        <button id="btnMenuShop">Kantin</button>
+        <button id="btnMenuSkills">Yetenekler</button>
+      </div>
       <p class="best" id="menuTotals"></p>
     </div>
 
@@ -63,14 +71,18 @@
       <div id="stGrid" class="stage-grid"></div>
       <button id="btnStagesGear">Çanta</button>
       <button id="btnStagesShop">Kantin</button>
+      <button id="btnStagesSkills">Yetenekler</button>
       <button id="btnStagesBack">Ana menü</button>
     </div>
 
     <div id="gear" class="overlay">
       <h2 id="gearTitle">Çanta</h2>
       <p class="gear-money" id="gearMoney"></p>
-      <div class="gear-slots" id="gearSlots"></div>
+      <div class="pencil-case"><span class="zip"></span><div class="gear-slots" id="gearSlots"></div></div>
+      <div class="cork"><div class="gear-notes" id="gearNotes"></div></div>
       <p class="gear-stats" id="gearStats"></p>
+      <p class="gear-set" id="gearSet"></p>
+      <p class="gear-msg" id="gearMsg"></p>
       <div class="tabs" id="gearTabs"></div>
       <div class="gear-grid" id="gearGrid"></div>
       <div class="gear-btns">
@@ -86,11 +98,38 @@
       <p class="gear-money" id="shopMoney"></p>
       <div class="shop-row" id="shopRow"></div>
       <p class="sub shop-note">Yüksek nadirlikler vitrine çok az gelir. Fazla eşyalarını çantadan satabilirsin.</p>
+      <div class="shop-reset"><button id="btnShopReset">Yetenekleri sıfırla</button><span id="shopResetNote"></span></div>
       <div class="gear-btns">
         <button id="btnShopBag">Çanta</button>
         <button id="btnShopBack">Geri</button>
       </div>
     </div>
+
+    <div id="skills" class="overlay">
+      <h2>Yetenekler</h2>
+      <p class="sk-sp" id="skSp"></p>
+      <canvas id="skCanvas"></canvas>
+      <div class="sk-info" id="skInfo"></div>
+      <div class="gear-btns"><button id="btnSkillsBack">Geri</button></div>
+    </div>
+
+    <div id="daily" class="overlay">
+      <a class="home" href="https://dorukplays.com">← dorukplays.com</a>
+      <h2>Günlük</h2>
+      <p class="sub" id="dyDate"></p>
+      <div class="daily-card" id="dyCard"></div>
+      <button class="big" id="btnDailyGo">Başla</button>
+      <button id="btnDailyBack">Ana menü</button>
+    </div>
+
+    <div id="ach" class="overlay">
+      <h2>Başarımlar</h2>
+      <p class="best" id="achSum"></p>
+      <div class="ach-list" id="achList"></div>
+      <button id="btnAchBack">Geri</button>
+    </div>
+
+    <div id="achToast" aria-live="polite"></div>
 
     <div id="quiz" class="overlay">
       <div class="calc">
@@ -116,13 +155,14 @@
       <p class="score reward" id="clReward"></p>
       <p class="sub" id="clTotals"></p>
       <button class="big" id="btnNext">Sonraki bölüm</button>
+      <button id="btnClearSkills">Yetenekler</button>
       <button id="btnClearStages">Bölümler</button>
     </div>
 
     <div id="over" class="overlay">
       <a class="home" href="https://dorukplays.com">← dorukplays.com</a>
       <h2>Defter doldu!</h2>
-      <p class="sub">Bölüm <span id="ovStage">1</span> · Dalga <span id="ovWave">1</span>/10 · Seviye <span id="ovLevel">1</span></p>
+      <p class="sub" id="ovSub"></p>
       <p class="score"><span id="ovRp">0</span> para</p>
       <p class="sub" id="ovBest"></p>
       <button class="big" id="btnRetry">Tekrar</button>
@@ -130,6 +170,6 @@
       <button id="btnMenu">Ana menü</button>
     </div>
   </div>
-  <script src="game.js?v=16"></script>
+  <script src="game.js?v=17"></script>
 </body>
 </html>
